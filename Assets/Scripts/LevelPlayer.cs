@@ -199,7 +199,7 @@ public class LevelPlayer : MonoBehaviour
                 case "burst":
                 case "block":
                     // target이 있으면 자리를 나타날 때 정한다. (무작위, 하트가 있는 줄)
-                    AddIfValid(string.IsNullOrWhiteSpace(data.target) ? CreateObstacle(type, data, i) : CreateTargeted(type, data, i));
+                    AddIfValid(string.IsNullOrWhiteSpace(data.target) || data.IsAngledLaser ? CreateObstacle(type, data, i) : CreateTargeted(type, data, i));
                     break;
 
                 case "wall":
@@ -550,9 +550,12 @@ public class LevelPlayer : MonoBehaviour
 
     LevelObstacle CreateLaser(ObstacleData data, ObstacleContext context, int index)
     {
+        // 각도 레이저는 줄이 아니라 격자를 둘러싼 원 위의 각도로 자리를 정한다.
+        if (data.IsAngledLaser) return new LaserObstacle(data, context, laser, null);
+
         if (!LaserObstacle.TryParseAxis(data.axis, out bool horizontal))
         {
-            Debug.LogWarning($"레벨 장애물 #{index} ({data}): axis는 row(가로줄) 또는 col(세로줄)이어야 합니다.");
+            Debug.LogWarning($"레벨 장애물 #{index} ({data}): axis는 row(가로줄), col(세로줄), angle(각도) 중 하나여야 합니다.");
             return null;
         }
 
@@ -570,7 +573,7 @@ public class LevelPlayer : MonoBehaviour
 
         if (!LineExistsAt(horizontal, data, index)) return null;
 
-        return new LaserObstacle(data, context, laser, horizontal, side);
+        return new LaserObstacle(data, context, laser, side);
     }
 
     LevelObstacle CreateBurst(ObstacleData data, ObstacleContext context, int index)
@@ -819,8 +822,17 @@ public class LevelPlayer : MonoBehaviour
             Bounds b = r.bounds;
             Vector2 c = b.center;
             Vector2 e = b.extents;
-            if (e.x > e.y * 2.5f) Darkness.AddSegment(new Vector2(c.x - e.x + e.y, c.y), new Vector2(c.x + e.x - e.y, c.y), radius + e.y, r.color.a);
-            else if (e.y > e.x * 2.5f) Darkness.AddSegment(new Vector2(c.x, c.y - e.y + e.x), new Vector2(c.x, c.y + e.y - e.x), radius + e.x, r.color.a);
+
+            // 비스듬한 레이저도 제 방향대로 비추도록, 길쭉한지는 돌리기 전의 크기로 본다.
+            Vector3 scale = r.transform.lossyScale;
+            Vector2 local = r.localBounds.extents;
+            local = new Vector2(local.x * Mathf.Abs(scale.x), local.y * Mathf.Abs(scale.y));
+            float halfLength = Mathf.Max(local.x, local.y), halfWidth = Mathf.Min(local.x, local.y);
+            if (halfLength > halfWidth * 2.5f)
+            {
+                Vector2 along = (Vector2)(local.x > local.y ? r.transform.right : r.transform.up) * (halfLength - halfWidth);
+                Darkness.AddSegment(c - along, c + along, radius + halfWidth, r.color.a);
+            }
             else Darkness.AddPoint(c, radius + Mathf.Max(e.x, e.y), r.color.a);
         }
     }

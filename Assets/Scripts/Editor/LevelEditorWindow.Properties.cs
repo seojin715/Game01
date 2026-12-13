@@ -65,6 +65,7 @@ public partial class LevelEditorWindow
     // (같은 프레임 안에서 그리는 칸 수가 달라지면 유니티 GUI 배치가 어긋나기 때문)
     int panelMode;    // 0: 없음, 1: 하나, 2: 여러 개
     int panelIndex;
+    bool panelHasAngle;   // 고른 것 중에 각도 레이저가 있는지 (반복 배치에 각도 이동을 보여 줄지)
     bool panelHasFloor;   // 고른 것 중에 바닥 포탄이 있는지 (반복 배치에 칸 이동을 보여 줄지)
 
     SongClock sceneClock;   // 씬의 노래 시계 (미리보기 중 재생 위치를 읽는다)
@@ -104,6 +105,7 @@ public partial class LevelEditorWindow
             selection.RemoveAll(i => i < 0 || i >= obstacles.Count);
             panelMode = selection.Count == 0 ? 0 : selection.Count == 1 ? 1 : 2;
             panelIndex = selection.Count > 0 ? selection[0] : -1;
+            panelHasAngle = selection.Any(i => obstacles[i].IsAngledLaser);
             panelHasFloor = selection.Any(i => obstacles[i].type == "floor" || obstacles[i].type == "burst");
         }
     }
@@ -166,6 +168,8 @@ public partial class LevelEditorWindow
     bool IsPlacementValid(ObstacleData o)
     {
         var b = BoundsAt(o.time);
+
+        if (o.IsAngledLaser) return true;   // 각도 레이저는 줄을 쓰지 않는다.
 
         // 쪽은 랜덤이고 줄을 정해 둔 장애물은, 고를 수 있는 쪽 중 하나에라도 그 줄이 있어야 나온다.
         if (o.target == "random" && o.fixLine && o.type != "floor" && o.type != "burst")
@@ -349,8 +353,10 @@ public partial class LevelEditorWindow
                 break;
 
             case "laser":
-                DrawPlacement(o, PickMode.Laser);
+                DrawLaserDirection(o);
                 EditOptional("경고 시간 (초)", o.warnTime, defaults.laser.defaultWarnTime, v => o.warnTime = v);
+                EditOptional("경고 길이 (칸)", o.warnLength, defaults.laser.defaultWarnLength, v => o.warnLength = v);
+                EditorGUILayout.LabelField(" ", "발사기 쪽 벽부터 보이는 칸 수. 기본 0은 격자 끝까지", EditorStyles.miniLabel);
                 EditOptional("유지 시간 (초)", o.holdTime, defaults.laser.defaultHoldTime, v => o.holdTime = v);
                 EditOptional("차지 시간 (초)", o.chargeTime, defaults.laser.openTime, v => o.chargeTime = v);
                 break;
@@ -436,6 +442,10 @@ public partial class LevelEditorWindow
 
         repeatCount = EditorGUILayout.IntSlider(new GUIContent("더 놓을 개수", "고른 것 말고 새로 놓을 개수"), repeatCount, 1, 64);
         repeatLineStep = EditorGUILayout.IntField(new GUIContent("줄 이동 (한 번에)", "반복할 때마다 줄 번호를 이만큼 옮긴다. 0이면 같은 줄. 벽 이동·텔레포트·어둠은 옮기지 않는다."), repeatLineStep);
+        if (panelHasAngle)
+        {
+            repeatAngleStep = EditorGUILayout.FloatField(new GUIContent("각도 이동 (각도 레이저)", "반복할 때마다 발사기를 원을 따라 이만큼(도) 옮긴다. +면 시계 방향, -면 반시계 방향. 30이면 12개에 한 바퀴."), repeatAngleStep);
+        }
         if (panelHasFloor)
         {
             repeatCellStep = EditorGUILayout.Vector2IntField(new GUIContent("칸 이동 (바닥 포탄)", "반복할 때마다 바닥 포탄 칸을 이만큼 옮긴다."), repeatCellStep);
@@ -538,6 +548,12 @@ public partial class LevelEditorWindow
             EditorGUILayout.HelpBox($"장애물이 나타나는 순간 {where}로 정해집니다. 플레이할 때마다 달라질 수 있습니다.", MessageType.None);
         }
 
+        DrawLauncherEnter(o);
+    }
+
+    /// <summary>발사기가 날아오는 쪽과 시간, 자리 기준을 고른다.</summary>
+    void DrawLauncherEnter(ObstacleData o)
+    {
         // 발사기가 있는 장애물만 날아오는 쪽을 고른다. (가시와 바닥 포탄은 발사기가 없다)
         if (o.type == "cannon" || o.type == "homing" || o.type == "boomerang" || o.type == "laser")
         {
@@ -563,6 +579,8 @@ public partial class LevelEditorWindow
                 EditOptional("발사기 사라지는 시간 (초)", o.leaveTime, cannonDefaults.stayTime + cannonDefaults.blinkTime + cannonDefaults.exitTime, v => o.leaveTime = v);
             }
 
+            if (o.IsAngledLaser) return;   // 각도 레이저는 벽에 붙지 않으므로 아래 설정이 없다.
+
             var atBaseLabel = new GUIContent("발사기 처음 격자 자리", "켜면 격자가 줄어도 발사기가 처음 격자(5x5)의 벽 바깥에 있습니다. 시간은 그대로 그때의 벽에 닿는 순간입니다.");
             EditorGUI.BeginChangeCheck();
             bool atBase = EditorGUILayout.Toggle(atBaseLabel, o.launcherAtBase);
@@ -573,6 +591,131 @@ public partial class LevelEditorWindow
             }
         }
     }
+
+    // ───────────────────────── 각도 레이저 ─────────────────────────
+
+    /// <summary>레이저를 가로·세로 줄로 쏠지, 격자를 둘러싼 원 위에서 비스듬히 쏠지 고르고 자리를 정한다.</summary>
+    void DrawLaserDirection(ObstacleData o)
+    {
+        EditorGUI.BeginChangeCheck();
+        int kind = EditorGUILayout.Popup(new GUIContent("쏘는 방향", "각도: 격자를 둘러싼 원 위에 발사기를 두고 격자 가운데를 비스듬히 쏩니다."), o.IsAngledLaser ? 1 : 0,
+            new[] { new GUIContent("가로·세로 줄"), new GUIContent("각도 (격자 가운데로)") });
+        if (EditorGUI.EndChangeCheck())
+        {
+            RecordUndo("레이저 쏘는 방향 바꾸기");
+            o.axis = kind == 1 ? "angle" : "row";
+            o.side = kind == 1 ? "" : "left";
+            o.target = "";
+            o.launcherAtBase = false;
+            GUIUtility.ExitGUI();   // 아래에 그릴 칸이 달라진다.
+        }
+
+        if (!o.IsAngledLaser)
+        {
+            DrawPlacement(o, PickMode.Laser);
+            return;
+        }
+
+        DrawAnglePicker(o);
+
+        EditorGUI.BeginChangeCheck();
+        float angle = EditorGUILayout.FloatField(new GUIContent("발사기 각도 (도)", "시계처럼 0이 위, 90이 오른쪽, 180이 아래, 270이 왼쪽입니다."), o.angle);
+        float tilt = EditorGUILayout.Slider(new GUIContent("기울기 (도)", "격자 가운데를 향한 방향에서 더 트는 정도입니다. +면 시계 방향, -면 반시계 방향. 0이면 가운데를 지납니다."), o.tilt, -45f, 45f);
+        if (EditorGUI.EndChangeCheck())
+        {
+            RecordUndo("레이저 각도 바꾸기");
+            o.angle = NormalizeAngle(angle);
+            o.tilt = (float)Math.Round(tilt, 1);
+        }
+
+        DrawLauncherEnter(o);
+    }
+
+    /// <summary>각도를 0 이상 360 미만으로 맞춘다. (-30이면 330)</summary>
+    static float NormalizeAngle(float angle)
+    {
+        float rounded = (float)Math.Round(Mathf.Repeat(angle, 360f), 3);
+        return rounded >= 360f ? 0f : rounded;
+    }
+
+    /// <summary>격자와 발사기가 서는 원, 레이저가 지나갈 길을 그린다. 원 둘레를 누르거나 끌면 15도 단위로 자리를 고른다.</summary>
+    void DrawAnglePicker(ObstacleData o)
+    {
+        const float AngleStep = 15f;
+        var e = Event.current;
+        var b = BoundsAt(o.time);
+
+        // 칸 단위 계산은 게임(LaserObstacle)과 같다. 원점은 처음 격자의 가운데다.
+        float baseX = defaults.columns * 0.5f, baseY = defaults.rows * 0.5f;
+        float growX = Mathf.Max(0f, -b.minX, b.maxX - defaults.columns);
+        float growY = Mathf.Max(0f, -b.minY, b.maxY - defaults.rows);
+        Vector2 radius = new Vector2(defaults.laser.angleRadius + growX, defaults.laser.angleRadius + growY);
+        Vector2 target = new Vector2((b.minX + b.maxX) * 0.5f - baseX, (b.minY + b.maxY) * 0.5f - baseY);
+        LaserObstacle.AngleRay(Vector2.zero, radius, target, o.angle, o.tilt, out Vector2 origin, out Vector2 direction);
+
+        EditorGUILayout.LabelField("위치 (원 둘레를 누르거나 끄세요)", EditorStyles.miniBoldLabel);
+        float half = Mathf.Max(radius.x, radius.y, 1f) + 0.6f;   // 그림 가운데에서 끝까지 (칸)
+        float size = Mathf.Min(PanelWidth - 60f, 230f);
+        Rect area = GUILayoutUtility.GetRect(size, size, GUILayout.ExpandWidth(false));
+        area.x += Mathf.Max(0f, (PanelWidth - 24f - size) * 0.5f);   // 가운데로
+        float unit = size * 0.5f / half;
+        Vector2 ToPicture(Vector2 p) => area.center + new Vector2(p.x, -p.y) * unit;
+
+        if (e.type == EventType.Repaint)
+        {
+            // 격자 칸
+            for (int gy = b.minY; gy < b.maxY; gy++)
+            {
+                for (int gx = b.minX; gx < b.maxX; gx++)
+                {
+                    Vector2 corner = ToPicture(new Vector2(gx - baseX, gy + 1 - baseY));   // 칸의 왼쪽 위
+                    EditorGUI.DrawRect(new Rect(corner.x + 1f, corner.y + 1f, unit - 2f, unit - 2f), new Color(0.24f, 0.24f, 0.24f));
+                }
+            }
+
+            // 고를 수 있는 자리 (15도마다 점)
+            for (float a = 0f; a < 360f; a += AngleStep)
+            {
+                LaserObstacle.AngleRay(Vector2.zero, radius, target, a, 0f, out Vector2 dot, out _);
+                DrawDot(ToPicture(dot), 3f, Color.gray);
+            }
+
+            // 레이저가 지나갈 길과 발사기. 길은 원의 반대쪽에서 멈춰 그림 밖으로 나가지 않게 한다.
+            Color color = TypeColor(o.type);
+            float length = 2f * Mathf.Min(radius.x, radius.y) * Mathf.Max(0.1f, Mathf.Cos(o.tilt * Mathf.Deg2Rad));
+            var oldColor = Handles.color;
+            Handles.color = new Color(color.r, color.g, color.b, 0.5f);
+            Handles.DrawAAPolyLine(unit * defaults.laser.thickness * defaults.laser.beamWidth, ToPicture(origin), ToPicture(origin + direction * length));
+            Handles.color = oldColor;
+            DrawDot(ToPicture(origin), 10f, color);
+        }
+
+        // 이 그림에서 누르기 시작했을 때만 끌기를 받는다. (타임라인에서 끌어온 마우스에는 반응하지 않게)
+        int control = GUIUtility.GetControlID("LaserAnglePicker".GetHashCode(), FocusType.Passive);
+        if (e.type == EventType.MouseDown && e.button == 0 && area.Contains(e.mousePosition)) GUIUtility.hotControl = control;
+        bool dragging = GUIUtility.hotControl == control;
+        if (dragging && e.type == EventType.MouseUp)
+        {
+            GUIUtility.hotControl = 0;
+            e.Use();
+        }
+        else if (dragging && (e.type == EventType.MouseDown || e.type == EventType.MouseDrag))
+        {
+            Vector2 offset = e.mousePosition - area.center;
+            float picked = Mathf.Atan2(offset.x / radius.x, -offset.y / radius.y) * Mathf.Rad2Deg;   // 위가 0도, 시계 방향
+            picked = NormalizeAngle(Mathf.Round(picked / AngleStep) * AngleStep);
+            if (picked != o.angle)
+            {
+                RecordUndo("레이저 각도 고르기");
+                o.angle = picked;
+            }
+            GUI.FocusControl(null);
+            e.Use();
+        }
+    }
+
+    static void DrawDot(Vector2 center, float size, Color color) =>
+        EditorGUI.DrawRect(new Rect(center.x - size * 0.5f, center.y - size * 0.5f, size, size), color);
 
     /// <summary>시간 칸과 배치 단위만큼 앞뒤로 옮기는 버튼. 아래에 몇 번째 박인지와 그 종류에서 time의 뜻을 보여 준다.</summary>
     void DrawTimeField(ObstacleData o)

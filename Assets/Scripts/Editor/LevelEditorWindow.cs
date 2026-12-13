@@ -62,6 +62,7 @@ public partial class LevelEditorWindow : EditorWindow
     [SerializeField] bool repeatInBeats = true;      // 간격 단위가 박인지
     [SerializeField] int repeatCount = 4;            // 더 놓을 개수
     [SerializeField] int repeatLineStep;             // 반복마다 줄을 몇 칸 옮길지
+    [SerializeField] float repeatAngleStep = 30f;    // 반복마다 각도 레이저의 발사기를 몇 도 옮길지 (+면 시계 방향)
     [SerializeField] Vector2Int repeatCellStep;      // 반복마다 바닥 포탄 칸을 몇 칸 옮길지
 
     // 미리보기 중 고친 내용을 게임에 보내기 위한 표시
@@ -482,6 +483,11 @@ public partial class LevelEditorWindow : EditorWindow
                 if (o.type == "floor" || o.type == "burst")
                 {
                     if (o.cell != null && o.cell.Length >= 2) o.cell = new[] { o.cell[0] + repeatCellStep.x * k, o.cell[1] + repeatCellStep.y * k };
+                }
+                else if (o.IsAngledLaser)
+                {
+                    // 각도 레이저는 원을 따라 돈다. 360도를 넘으면 0도부터 이어진다.
+                    o.angle = NormalizeAngle(source.angle + repeatAngleStep * k);
                 }
                 else if (o.type != "wall" && o.type != "portal" && o.type != "dark")
                 {

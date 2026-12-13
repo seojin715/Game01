@@ -32,6 +32,9 @@ public class LaserSettings
     [Tooltip("경고의 불투명도. 발동 직전에 이 값이 되고, 처음엔 그 절반에서 시작한다.")]
     [Range(0f, 1f)] public float warnAlpha = 0.3f;
 
+    [Tooltip("warnLength가 없거나 0일 때 쓰는 경고 표시의 길이 (칸). 발사기 쪽 벽에서부터 이만큼만 보인다. 0이면 격자 끝까지. 레이저 자체의 길이와 판정은 그대로다.")]
+    [Min(0f)] public float defaultWarnLength = 0f;
+
     [Header("발사기")]
     [Tooltip("발사기 날개(삼각형)의 길이 (칸 대비)")]
     [Range(0.2f, 1.5f)] public float launcherLength = 0.7f;
@@ -44,6 +47,10 @@ public class LaserSettings
 
     [Tooltip("닫혀 있을 때 두 날개 사이 틈 (칸 대비)")]
     [Range(0f, 0.5f)] public float closedGap = 0.06f;
+
+    [Header("각도 레이저 (axis: angle)")]
+    [Tooltip("격자 가운데에서 발사기까지 거리 (칸 대비). 5x5 격자의 모서리는 가운데에서 약 3.5칸이다. 너무 크면 위아래 발사기가 화면 밖으로 나간다. 격자가 커지면 커진 만큼 더 멀어진다.")]
+    [Min(0f)] public float angleRadius = 4f;
 
     [Header("발사기 타이밍 (노래 시간, 초)")]
     [Tooltip("경고가 시작될 때 발사기가 화면 밖에서 제자리까지 오는 데 걸리는 시간")]
@@ -149,6 +156,9 @@ public class LaserSettings
 /// 발사 직전 가운데에 원이 생겨 커지면서 날개를 벌린다. 원 지름이 레이저 두께와 같아지는 순간(time) 원에서 레이저가 나간다.
 /// 레이저가 꺼지면 원이 작아지며 날개가 닫히고, 발사기는 화면 밖으로 나간다.
 ///
+/// 각도 레이저(axis: angle)는 줄 대신 격자를 둘러싼 원 위의 각도(angle)에 자리 잡고 격자 가운데를 비스듬히 쏜다.
+/// tilt로 방향을 더 틀 수 있다. 경고는 격자 안에만 보이고, 레이저는 화면 밖까지 나간다.
+///
 /// 레이저는 1보다 밝게 그려서 Bloom으로 빛난다. 발사 중에는 경고 없이 레이저만 보인다.
 /// 모든 모양은 노래 시간으로 계산하므로 슬로우에서도 같은 모습이다.
 /// </summary>
@@ -158,16 +168,16 @@ public class LaserObstacle : LevelObstacle
 
     readonly LaserSettings settings;
 
-    readonly bool horizontal;       // true면 가로줄(row), false면 세로줄(col)
+    readonly bool angled;           // true면 각도 레이저 (격자를 둘러싼 원 위에서 비스듬히)
     readonly Vector2 direction;     // 레이저가 나가는 방향 (발사기 쪽에서 격자 안쪽)
     readonly Vector2 across;        // 레이저와 수직인 방향 (날개가 벌어지는 방향)
     readonly Quaternion rotation;   // 오른쪽을 향하는 날개 그림을 레이저 방향으로 돌리는 회전
 
     readonly Vector2 origin;        // 발사기 가운데 = 원 = 레이저가 시작하는 곳
     readonly Vector2 offscreen;     // 발사기가 들어오기 전/나간 뒤의 자리
-    readonly float beamLength;      // 원에서 반대쪽 벽까지
-    readonly Vector2 gridCenter;    // 그 줄의 격자 부분 한가운데 (경고 자리)
-    readonly float gridLength;      // 그 줄의 격자 부분 길이
+    readonly float beamLength;      // 원에서 반대쪽 벽까지 (각도 레이저는 화면 밖까지)
+    readonly Vector2 warnCenter;    // 경고 막대의 한가운데
+    readonly float warnLength;      // 경고 막대의 길이 (그 줄의 격자 부분. 각도 레이저는 격자 밖이 잘려서 보인다)
     readonly float beamThickness;   // 월드 단위 두께 (경고 두께, 판정 기준)
     readonly float coreDiameter;    // 다 커진 원의 지름 = 보이는 레이저 두께
     readonly float wingLength;
@@ -190,6 +200,7 @@ public class LaserObstacle : LevelObstacle
     SpriteRenderer wingBottom;
     Material beamMaterial;          // 레이저를 1보다 밝게 그리는 머티리얼 (레이저마다 하나)
     Material coreMaterial;          // 원을 1보다 밝게 그리는 머티리얼
+    Material warningMaterial;       // 각도 레이저의 경고를 격자 안에만 그리는 머티리얼
 
     /// <summary>"row" 또는 "col"("column")을 읽는다. 가로줄이면 horizontal이 true.</summary>
     public static bool TryParseAxis(string text, out bool horizontal)
@@ -206,33 +217,92 @@ public class LaserObstacle : LevelObstacle
     /// <summary>side를 적지 않았을 때 발사기 쪽. 가로줄은 왼쪽, 세로줄은 아래쪽.</summary>
     public static GridSide DefaultSide(bool horizontal) => horizontal ? GridSide.Left : GridSide.Bottom;
 
-    public LaserObstacle(ObstacleData data, ObstacleContext context, LaserSettings settings, bool horizontal, GridSide side)
+    /// <summary>
+    /// 각도 레이저의 발사기 자리(origin)와 쏘는 방향(direction)을 구한다. (레벨 에디터의 그림도 같은 계산을 쓴다)
+    /// angle은 시계처럼 0이 위, 90이 오른쪽이고, tilt는 target을 향한 방향에서 시계 방향으로 더 튼 각도다.
+    /// </summary>
+    public static void AngleRay(Vector2 ringCenter, Vector2 ringRadius, Vector2 target, float angle, float tilt, out Vector2 origin, out Vector2 direction)
+    {
+        float radians = angle * Mathf.Deg2Rad;
+        origin = ringCenter + new Vector2(Mathf.Sin(radians) * ringRadius.x, Mathf.Cos(radians) * ringRadius.y);
+        direction = Quaternion.Euler(0f, 0f, -tilt) * (target - origin).normalized;
+    }
+
+    /// <summary>start에서 dir 쪽으로 가서 사각형에 처음 닿을 때까지의 거리. 비껴가면 사각형 가운데와 가장 가까워지는 곳까지의 거리.</summary>
+    static float DistanceToRect(Rect rect, Vector2 start, Vector2 dir)
+    {
+        float enter = 0f, leave = float.PositiveInfinity;
+        for (int axis = 0; axis < 2; axis++)
+        {
+            if (Mathf.Abs(dir[axis]) < 0.0001f)
+            {
+                if (start[axis] < rect.min[axis] || start[axis] > rect.max[axis]) leave = -1f;   // 이 방향으로는 닿지 않는다.
+                continue;
+            }
+            float a = (rect.min[axis] - start[axis]) / dir[axis];
+            float b = (rect.max[axis] - start[axis]) / dir[axis];
+            enter = Mathf.Max(enter, Mathf.Min(a, b));
+            leave = Mathf.Min(leave, Mathf.Max(a, b));
+        }
+        return enter <= leave ? enter : Mathf.Max(0f, Vector2.Dot(rect.center - start, dir));
+    }
+
+    /// <summary>side는 발사기가 있는 벽. 각도 레이저(axis: angle)는 벽이 아니라 원 위에 있으므로 null이다.</summary>
+    public LaserObstacle(ObstacleData data, ObstacleContext context, LaserSettings settings, GridSide? side)
         : base(data, context)
     {
         this.settings = settings;
-        this.horizontal = horizontal;
+        angled = side == null;
 
         float cell = context.CellSize;
         var grid = context.grid;
+        var bounds = grid.BoundsAt(data.time);
+        beamThickness = settings.thickness * cell;
+        float warnLimit = (data.warnLength > 0f ? data.warnLength : settings.defaultWarnLength) * cell;   // 경고 표시 길이. 0이면 격자 끝까지
 
-        direction = GridSideUtil.InwardDirection(side);
+        if (side is GridSide wall)
+        {
+            // 레이저가 켜지는 시간의 격자에 맞춘다. (벽이 움직여 격자가 줄거나 늘어도 그때 길이만큼)
+            direction = GridSideUtil.InwardDirection(wall);
+            Vector2 nearEdge = EdgePoint(grid, wall, data.line, data.time);   // 발사기 쪽 벽
+            float gridLength = (GridSideUtil.IsHorizontal(wall) ? bounds.Width : bounds.Height) * cell;
+            warnLength = warnLimit > 0f ? Mathf.Min(warnLimit, gridLength) : gridLength;
+            warnCenter = nearEdge + direction * (warnLength * 0.5f);
+
+            origin = LauncherEdgePoint(grid, wall, data) - direction * (settings.launcherDistance * cell);
+            beamLength = gridLength + Vector2.Distance(origin, nearEdge);
+            flickerSeed = data.line * 1.7f + (GridSideUtil.IsHorizontal(wall) ? 0f : 0.9f);
+        }
+        else
+        {
+            // 원의 가운데는 처음 격자의 가운데(화면 가운데)이고, 겨누는 곳은 그 시간의 격자 가운데다.
+            var start = grid.BaseBounds;
+            float baseX = start.Width * 0.5f, baseY = start.Height * 0.5f;
+            Vector2 ringCenter = new Vector2(grid.EdgeToWorldX(baseX), grid.EdgeToWorldY(baseY));
+            Vector2 target = new Vector2(grid.EdgeToWorldX((bounds.minX + bounds.maxX) * 0.5f), grid.EdgeToWorldY((bounds.minY + bounds.maxY) * 0.5f));
+
+            // 격자가 처음보다 커졌으면 커진 만큼 물러난다.
+            float growX = Mathf.Max(0f, -bounds.minX, bounds.maxX - start.maxX);
+            float growY = Mathf.Max(0f, -bounds.minY, bounds.maxY - start.maxY);
+            Vector2 ringRadius = new Vector2(settings.angleRadius + growX, settings.angleRadius + growY) * cell;
+
+            AngleRay(ringCenter, ringRadius, target, data.angle, data.tilt, out origin, out direction);
+            beamLength = Vector2.Distance(origin, OutsideView(context.view, origin, direction, beamThickness));
+
+            // 경고 길이는 격자에 들어가는 곳부터 잰다. (막대는 발사기에서 시작하지만 격자 밖은 잘려서 안 보인다)
+            Rect gridRect = Rect.MinMaxRect(grid.EdgeToWorldX(bounds.minX), grid.EdgeToWorldY(bounds.minY), grid.EdgeToWorldX(bounds.maxX), grid.EdgeToWorldY(bounds.maxY));
+            warnLength = warnLimit > 0f ? Mathf.Min(beamLength, DistanceToRect(gridRect, origin, direction) + warnLimit) : beamLength;
+            warnCenter = origin + direction * (warnLength * 0.5f);
+            flickerSeed = data.angle * 0.17f;
+        }
+
         across = new Vector2(-direction.y, direction.x);
         rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
 
-        // 레이저가 켜지는 시간의 격자에 맞춘다. (벽이 움직여 격자가 줄거나 늘어도 그때 길이만큼)
-        var bounds = grid.BoundsAt(data.time);
-        Vector2 nearEdge = EdgePoint(grid, side, data.line, data.time);   // 발사기 쪽 벽
-        gridLength = (horizontal ? bounds.Width : bounds.Height) * cell;
-        gridCenter = nearEdge + direction * (gridLength * 0.5f);
-
-        origin = LauncherEdgePoint(grid, side, data) - direction * (settings.launcherDistance * cell);
-        beamLength = gridLength + Vector2.Distance(origin, nearEdge);
         wingLength = settings.launcherLength * cell;
         offscreen = OutsideView(context.view, origin, EnterDirection(data, -direction), wingLength);
 
-        beamThickness = settings.thickness * cell;
         coreDiameter = beamThickness * settings.beamWidth;
-        flickerSeed = data.line * 1.7f + (horizontal ? 0f : 0.9f);
 
         float warnTime = data.warnTime > 0f ? data.warnTime : settings.defaultWarnTime;
         float holdTime = data.holdTime > 0f ? data.holdTime : settings.defaultHoldTime;
@@ -259,7 +329,7 @@ public class LaserObstacle : LevelObstacle
 
     protected override void OnSpawn()
     {
-        root = new GameObject($"Laser {Data.axis} {Data.line} @{Data.time:0.##}");
+        root = new GameObject($"Laser {Data.axis} {(angled ? Data.angle : Data.line)} @{Data.time:0.##}");
         root.transform.SetParent(Context.container, false);
 
         var square = ShapeSprites.Square;
@@ -281,8 +351,17 @@ public class LaserObstacle : LevelObstacle
         coreMaterial = SpriteMaterial.Create("LaserCore");
         if (coreMaterial != null) core.sharedMaterial = coreMaterial;
 
-        warning.transform.position = gridCenter;
-        warning.transform.localScale = BarScale(gridLength, 0f);
+        // 비스듬한 경고는 격자 밖으로 삐져나오므로 격자 안에 있는 부분만 그린다.
+        if (angled)
+        {
+            warningMaterial = SpriteMaterial.CreateClipped("LaserWarning");
+            if (warningMaterial != null) warning.sharedMaterial = warningMaterial;
+        }
+
+        warning.transform.position = warnCenter;
+        warning.transform.rotation = rotation;
+        warning.transform.localScale = BarScale(warnLength, 0f);
+        beam.transform.rotation = rotation;
         beam.enabled = false;
         core.enabled = false;
     }
@@ -291,8 +370,10 @@ public class LaserObstacle : LevelObstacle
     {
         if (beamMaterial != null) UnityEngine.Object.Destroy(beamMaterial);
         if (coreMaterial != null) UnityEngine.Object.Destroy(coreMaterial);
+        if (warningMaterial != null) UnityEngine.Object.Destroy(warningMaterial);
         beamMaterial = null;
         coreMaterial = null;
+        warningMaterial = null;
 
         if (root != null) UnityEngine.Object.Destroy(root);
         root = null;
@@ -333,7 +414,7 @@ public class LaserObstacle : LevelObstacle
         float alpha = settings.warnAlpha * Mathf.Lerp(0.5f, 1f, progress) * appear;
 
         // 나타날 때 두께가 살짝 커지면서 선명해진다.
-        warning.transform.localScale = BarScale(gridLength, beamThickness * Mathf.Lerp(0.6f, 1f, appear));
+        warning.transform.localScale = BarScale(warnLength, beamThickness * Mathf.Lerp(0.6f, 1f, appear));
         warning.color = WarningColor(alpha);
     }
 
@@ -508,11 +589,6 @@ public class LaserObstacle : LevelObstacle
             && along <= reach + heartRadius;
     }
 
-    /// <summary>줄 방향 길이와 두께로 막대(정사각형 그림)의 크기를 정한다.</summary>
-    Vector3 BarScale(float length, float thickness)
-    {
-        return horizontal
-            ? new Vector3(length, thickness, 1f)
-            : new Vector3(thickness, length, 1f);
-    }
+    /// <summary>막대(정사각형 그림)의 크기. 막대는 레이저 방향으로 돌려 두므로 가로가 길이, 세로가 두께다.</summary>
+    static Vector3 BarScale(float length, float thickness) => new Vector3(length, thickness, 1f);
 }

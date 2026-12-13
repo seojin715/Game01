@@ -88,6 +88,7 @@ public class LevelData
 /// 공통: type, time
 /// cannon (일반 포탄): side, line, speed
 /// laser  (레이저):    axis, line, warnTime, holdTime   (단계 5)
+///                     axis가 angle이면 angle, tilt     (격자를 둘러싼 원 위에서 격자 가운데를 비스듬히 쏜다)
 /// floor  (바닥 포탄): cell, warnTime, blockTime        (단계 6)
 /// homing (유도탄):    side, line, speed                (단계 7)
 /// spike  (가시):      side, line, warnTime, holdTime   (벽의 그 줄 첫 칸을 찌른다)
@@ -121,11 +122,20 @@ public class ObstacleData
     [Tooltip("발사체 속도 (칸/초). 0이거나 적지 않으면 기본값")]
     public float speed;
 
-    [Tooltip("레이저 방향: row(가로줄) 또는 col(세로줄)")]
+    [Tooltip("레이저 방향: row(가로줄), col(세로줄), angle(격자를 둘러싼 원 위에서 격자 가운데로 비스듬히)")]
     public string axis;
+
+    [Tooltip("axis가 angle일 때 발사기 자리 (도). 시계처럼 0이 위, 90이 오른쪽, 180이 아래, 270이 왼쪽")]
+    public float angle;
+
+    [Tooltip("axis가 angle일 때 격자 가운데에서 쏘는 방향을 튼 정도 (도). +면 시계 방향, -면 반시계 방향. 0이면 가운데를 지난다.")]
+    public float tilt;
 
     [Tooltip("발동 전 반투명 경고가 보이는 시간 (초)")]
     public float warnTime;
+
+    [Tooltip("레이저 경고 표시의 길이 (칸). 발사기 쪽 벽에서부터 이만큼만 보인다. 0이거나 적지 않으면 기본값. 판정과 레이저 길이는 그대로다.")]
+    public float warnLength;
 
     [Tooltip("레이저가 켜져 있는 시간, 가시가 튀어나와 있는 시간 (초)")]
     public float holdTime;
@@ -203,6 +213,10 @@ public class ObstacleData
     [Tooltip("발사기가 화면 밖 어느 쪽에서 날아오는지: left, right, top, bottom, random(네 쪽 중 무작위). 적지 않으면 발사기 뒤쪽(바깥)에서.")]
     public string enterFrom;
 
+    /// <summary>각도로 쏘는 레이저인지 (axis: angle)</summary>
+    public bool IsAngledLaser => type != null && type.Trim().ToLowerInvariant() == "laser"
+        && axis != null && axis.Trim().ToLowerInvariant() == "angle";
+
     /// <summary>벽 이벤트의 side에 이 값을 적으면 벽 여러 개를 한 번에 움직인다.</summary>
     public const string MultiWallSide = "multi";
 
@@ -231,6 +245,7 @@ public class ObstacleData
     {
         switch (type)
         {
+            case "laser" when IsAngledLaser: return $"laser time={time:0.###} angle={angle:0.#} tilt={tilt:0.#}";
             case "laser": return $"laser time={time:0.###} axis={axis} line={line}";
             case "floor": return $"floor time={time:0.###} cell=[{(cell != null ? string.Join(", ", cell) : "")}]";
             case "burst": return $"burst time={time:0.###} side={side} cell=[{(cell != null ? string.Join(", ", cell) : "")}]";

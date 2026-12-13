@@ -75,11 +75,21 @@ public static class LevelJsonWriter
                 Optional(sb, "holdTime", o.holdTime);
                 break;
 
+            case "laser" when o.IsAngledLaser:
+                sb.Append(", \"axis\": \"angle\", \"angle\": ").Append(Number(o.angle));
+                if (o.tilt != 0f) sb.Append(", \"tilt\": ").Append(Number(o.tilt));   // 음수도 쓰인다.
+                Optional(sb, "warnTime", o.warnTime);
+                Optional(sb, "warnLength", o.warnLength);
+                Optional(sb, "holdTime", o.holdTime);
+                Optional(sb, "chargeTime", o.chargeTime);
+                break;
+
             case "laser":
                 sb.Append(", \"axis\": ").Append(Text(o.axis));
                 sb.Append(", \"line\": ").Append(o.line);
                 if (!string.IsNullOrEmpty(o.side)) sb.Append(", \"side\": ").Append(Text(o.side));
                 Optional(sb, "warnTime", o.warnTime);
+                Optional(sb, "warnLength", o.warnLength);
                 Optional(sb, "holdTime", o.holdTime);
                 Optional(sb, "chargeTime", o.chargeTime);
                 break;

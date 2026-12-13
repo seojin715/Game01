@@ -545,6 +545,8 @@ public partial class LevelEditorWindow
 
         switch (o.type)
         {
+            case "laser" when o.IsAngledLaser:
+                return $"{o.angle:0.#}°";
             case "laser":
                 string laserSide = string.IsNullOrEmpty(o.side) ? "" : SideLetter(o.side);
                 return (o.axis == "col" || o.axis == "column" ? "세" : "가") + o.line + laserSide;

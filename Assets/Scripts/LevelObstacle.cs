@@ -188,13 +188,16 @@ public abstract class LevelObstacle
         return picked;
     }
 
-    /// <summary>start에서 dir(상하좌우) 쪽으로 가다가 화면 밖으로 size만큼 더 나간 점</summary>
+    /// <summary>start에서 dir(비스듬해도 된다) 쪽으로 가다가 화면 밖으로 size만큼 더 나간 점</summary>
     protected static Vector2 OutsideView(Rect view, Vector2 start, Vector2 dir, float size)
     {
-        if (dir.x > 0f) return new Vector2(view.xMax + size, start.y);
-        if (dir.x < 0f) return new Vector2(view.xMin - size, start.y);
-        if (dir.y > 0f) return new Vector2(start.x, view.yMax + size);
-        return new Vector2(start.x, view.yMin - size);
+        const float flat = 0.0001f;   // 이보다 작으면 그 방향으로는 움직이지 않는 것으로 본다.
+        float distance = float.PositiveInfinity;
+        if (dir.x > flat) distance = Mathf.Min(distance, (view.xMax + size - start.x) / dir.x);
+        if (dir.x < -flat) distance = Mathf.Min(distance, (view.xMin - size - start.x) / dir.x);
+        if (dir.y > flat) distance = Mathf.Min(distance, (view.yMax + size - start.y) / dir.y);
+        if (dir.y < -flat) distance = Mathf.Min(distance, (view.yMin - size - start.y) / dir.y);
+        return float.IsInfinity(distance) ? start : start + dir * distance;
     }
 
     /// <summary>점에서 선분까지의 거리. 빠르게 지나가는 발사체가 하트를 건너뛰지 않게 판정할 때 쓴다.</summary>
