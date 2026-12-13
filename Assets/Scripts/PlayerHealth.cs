@@ -21,6 +21,9 @@ public class PlayerHealth : MonoBehaviour
     [Tooltip("켜면 무적 동안 화면의 검정과 흰색이 반전된다.")]
     public bool invertScreenWhileInvincible = true;
 
+    [Tooltip("화면이 반전된 동안(흰 배경) 반투명 경고 표시를 검은색으로 그릴 때, 평소보다 몇 배 진하게 할지")]
+    [Range(1f, 5f)] public float invertedWarningBoost = 2f;
+
     [Header("피격 소리")]
     [Tooltip("데미지를 입는 순간 나는 소리 (Assets/Audio/SFX). 비워 두면 소리가 나지 않는다. 무적 중에 닿을 때는 나지 않는다.")]
     public AudioClip hitSound;
@@ -148,6 +151,7 @@ public class PlayerHealth : MonoBehaviour
     void ApplyScreenEffects()
     {
         ScreenInvert.IsInverted = invertScreenWhileInvincible && IsInvincible;
+        ScreenInvert.WarningAlphaBoost = invertedWarningBoost;
 
         float motionBlur = 0f;
         if (motionBlurWhileInvincible && IsInvincible)

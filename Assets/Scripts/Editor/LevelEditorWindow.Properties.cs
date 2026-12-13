@@ -301,6 +301,18 @@ public partial class LevelEditorWindow
                     RecordUndo("유도 켜기/끄기");
                     o.straight = !homingOn;
                 }
+
+                // 유도를 끈 유도탄은 발사 전에 발사 방향을 선으로 보여 줄 수 있다.
+                if (o.straight)
+                {
+                    EditorGUI.BeginChangeCheck();
+                    bool aimLine = EditorGUILayout.Toggle(new GUIContent("발사 방향 선", "켜면 발사기가 하트 쪽으로 도는 동안 발사될 방향이 반투명한 선으로 보입니다."), o.aimLine);
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        RecordUndo("발사 방향 선 켜기/끄기");
+                        o.aimLine = aimLine;
+                    }
+                }
                 break;
 
             case "block":
@@ -308,6 +320,20 @@ public partial class LevelEditorWindow
                 EditOptional("속도 (칸/초)", o.speed, defaults.block.speed, v => o.speed = v);
                 EditOptional("길이 (칸)", o.length, defaults.block.length, v => o.length = v);
                 EditOptional("두께 (칸)", o.thickness, defaults.block.thickness, v => o.thickness = v);
+
+                // 지나가지 않고 정한 칸까지 나왔다가 나온 포탈로 되돌아가기
+                EditorGUI.BeginChangeCheck();
+                bool returns = EditorGUILayout.Toggle(new GUIContent("되돌아가기", "켜면 격자를 지나가지 않고, 아래 칸 수까지 나왔다가 멈춘 뒤 나온 포탈로 되돌아갑니다."), o.returns);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    RecordUndo("되돌아가기 켜기/끄기");
+                    o.returns = returns;
+                }
+                if (o.returns)
+                {
+                    EditOptional("나오는 칸 수", o.range, defaults.block.returnRange, v => o.range = v);
+                    EditOptional("멈춰 있는 시간 (초)", o.holdTime, defaults.block.returnHoldTime, v => o.holdTime = v);
+                }
                 break;
 
             case "boomerang":

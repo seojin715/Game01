@@ -44,6 +44,12 @@ public class BoomerangSettings
     [Tooltip("부메랑이 되돌아오는 지점에 닿은 뒤 띠가 옅어지며 사라지는 시간 (초)")]
     [Min(0.01f)] public float ribbonFadeTime = 0.15f;
 
+    [Tooltip("발사 몇 초 전에 띠가 나타나기 시작하는지. 0이면 발사기가 들어오기 시작할 때 함께 나타난다. 발사기보다 먼저 나타나게 할 수는 없다.")]
+    [Min(0f)] public float ribbonLeadTime = 0f;
+
+    [Tooltip("띠가 나타나는 데 걸리는 시간 (초). Ribbon Lead Time을 정했을 때 쓴다.")]
+    [Min(0.01f)] public float ribbonAppearTime = 0.15f;
+
     [Tooltip("격자 선(-10)보다 높게, 하트(10)보다 낮게")]
     public int rangeSortingOrder = -5;
 
@@ -266,10 +272,13 @@ public class BoomerangObstacle : LevelObstacle
     {
         if (rangeRibbon == null) return;
 
-        float alpha = EaseOutCubic((t - enterStart) / enterTime);
+        // 띠가 나타나는 때: 정해 두면 발사 몇 초 전, 아니면 발사기가 들어오기 시작할 때 (발사기보다 먼저는 아니다)
+        float alpha = settings.ribbonLeadTime > 0f
+            ? EaseOutCubic((t - Mathf.Max(enterStart, fireTime - settings.ribbonLeadTime)) / settings.ribbonAppearTime)
+            : EaseOutCubic((t - enterStart) / enterTime);
         if (t >= turnTime) alpha *= 1f - Mathf.Clamp01((t - turnTime) / settings.ribbonFadeTime);
 
-        rangeRibbon.color = WithAlpha(Context.Color, settings.ribbonAlpha * alpha);
+        rangeRibbon.color = WarningColor(settings.ribbonAlpha * alpha);
     }
 
     /// <summary>부메랑: 돌면서 나갔다가 되돌아온다. 지나온 길 전체로 충돌을 판정한다.</summary>

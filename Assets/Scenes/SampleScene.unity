@@ -987,7 +987,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HealthDisplay
   sprite: {fileID: 21300000, guid: 310de81df4f3ce041bfb29cfa4e39abe, type: 3}
-  iconCount: 3
+  iconCount: 5
   iconSize: 0.25
   spacing: 0.4
   margin: {x: 0.25, y: 0.25}
@@ -1007,9 +1007,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 791f23a62f6505c4fbf06dc8ea0d209b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerHealth
-  maxLives: 3
+  maxLives: 5
   invincibleTime: 1.5
   invertScreenWhileInvincible: 1
+  invertedWarningBoost: 2
   hitSound: {fileID: 8300000, guid: afd6c53d52d36d442a3c50ace78c20bb, type: 3}
   hitVolume: 1
   logHits: 0
@@ -1058,7 +1059,7 @@ MonoBehaviour:
   beatFlash: {fileID: 0}
   targetCamera: {fileID: 0}
   cannon:
-    speed: 5
+    speed: 4
     ballSize: 0.5
     ballHitScale: 0.6
     ballAppearTime: 0.06
@@ -1168,6 +1169,15 @@ MonoBehaviour:
     kickTime: 0.18
     stayTime: 0.3
     exitTime: 0.2
+    aimTime: 0.4
+    aimLockTime: 0.12
+    aimLineWidth: 0.06
+    aimLineAlpha: 0.35
+    enableTrail: 1
+    trailTime: 0.15
+    trailWidth: 0.55
+    trailAlpha: 0.4
+    trailVertexDistance: 0.02
     stepTime: 0.008333334
     sound:
       clip: {fileID: 8300000, guid: 8dfa457e70618024fae70eda0feff5fa, type: 3}
@@ -1178,10 +1188,12 @@ MonoBehaviour:
       volume: 0.75
       offset: -0.5
     launcherSortingOrder: 5
+    aimLineSortingOrder: -4
+    trailSortingOrder: 19
     missileSortingOrder: 20
     explosionSortingOrder: 21
   spike:
-    defaultWarnTime: 0.6
+    defaultWarnTime: 0.5
     defaultHoldTime: 0.5
     width: 0.9
     depth: 0.85
@@ -1198,8 +1210,8 @@ MonoBehaviour:
     warningSortingOrder: -5
     spikeSortingOrder: 7
   boomerang:
-    speed: 9
-    defaultRange: 3
+    speed: 15
+    defaultRange: 5
     spinSpeed: 900
     size: 0.75
     hitScale: 0.75
@@ -1210,14 +1222,16 @@ MonoBehaviour:
     notchDepth: 0.5
     ribbonAlpha: 0.2
     ribbonFadeTime: 0.15
+    ribbonLeadTime: 0.5
+    ribbonAppearTime: 0.3
     rangeSortingOrder: -5
     launcherSize: 0.7
     launcherThickness: 0.06
     launcherDistance: 0.55
-    leadTime: 0.5
+    leadTime: 1.2
     enterTime: 0.35
     enterCurve: 1.5
-    chargeTime: 0.15
+    chargeTime: 0.4
     chargeScale: 0.75
     recoverTime: 0.1
     stayTime: 0.15
@@ -1229,7 +1243,7 @@ MonoBehaviour:
     launcherSortingOrder: 5
     boomerangSortingOrder: 20
   burst:
-    warningStyle: 1
+    warningStyle: 0
     rotateDegrees: 315
     rotateAcceleration: 3
     enterTime: 0.35
@@ -1249,8 +1263,11 @@ MonoBehaviour:
     shardGrowTime: 0.12
     hitScale: 0.75
     pathWarnAlpha: 0.18
-    lineWarnAlpha: 0.18
     lineWarnWidth: 0.5
+    markAlpha: 0.4
+    markWidth: 0.4
+    markLength: 0.14
+    markGap: 0.1
     crossWarnDelay: 0.08
     warnAppearTime: 0.1
     sound:
@@ -1261,11 +1278,14 @@ MonoBehaviour:
     shardSortingOrder: 20
   block:
     speed: 4
+    returnRange: 2
+    returnHoldTime: 0.3
     length: 3
     thickness: 1
     snapThicknessToCells: 1
     inset: 0.06
     cornerRadius: 0.12
+    portalGridDistance: 1.5
     portalScreenMargin: 0.5
     portalExtra: 0.15
     portalLineWidth: 0.1

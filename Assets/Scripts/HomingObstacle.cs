@@ -79,6 +79,35 @@ public class HomingSettings
     [Tooltip("발사기가 작아지며 사라지는 시간")]
     [Min(0.01f)] public float exitTime = 0.2f;
 
+    [Header("유도 끔 (곧게 날아가는 유도탄)")]
+    [Tooltip("발사 몇 초 전부터 발사기가 하트 쪽으로 돌기 시작하는지")]
+    [Min(0f)] public float aimTime = 0.4f;
+
+    [Tooltip("발사 몇 초 전에 방향을 고정하는지. 이때 하트가 있던 쪽으로 발사된다. (Aim Time보다 길면 Aim Time)")]
+    [Min(0f)] public float aimLockTime = 0.12f;
+
+    [Tooltip("발사 방향 선의 굵기 (칸 대비). 레벨 에디터에서 유도탄마다 켤 수 있다.")]
+    [Range(0.01f, 0.5f)] public float aimLineWidth = 0.06f;
+
+    [Tooltip("발사 방향 선의 진하기 (방향이 고정된 뒤). 고정되기 전에는 이것의 절반이다.")]
+    [Range(0f, 1f)] public float aimLineAlpha = 0.35f;
+
+    [Header("잔상 (이어진 꼬리)")]
+    [Tooltip("켜면 유도탄 뒤로 하나로 이어진 꼬리가 생긴다. 뒤로 갈수록 가늘어지고 옅어진다.")]
+    public bool enableTrail = true;
+
+    [Tooltip("꼬리가 남아 있는 시간 (초). 길수록 꼬리가 길어진다.")]
+    [Min(0.01f)] public float trailTime = 0.15f;
+
+    [Tooltip("유도탄 쪽 꼬리 두께 (유도탄 크기 대비). 꼬리 끝은 뾰족하게 0이 된다.")]
+    [Range(0f, 1.5f)] public float trailWidth = 0.55f;
+
+    [Tooltip("유도탄 쪽 꼬리의 진하기. 꼬리 끝으로 갈수록 0이 된다.")]
+    [Range(0f, 1f)] public float trailAlpha = 0.4f;
+
+    [Tooltip("꼬리에 점을 찍는 최소 간격 (칸 대비). 작을수록 매끄럽다.")]
+    [Min(0.001f)] public float trailVertexDistance = 0.02f;
+
     [Header("계산")]
     [Tooltip("움직임을 이 시간(초)보다 잘게 나눠 계산한다. 프레임이 튀어도 경로가 같아진다.")]
     [Range(0.002f, 0.05f)] public float stepTime = 1f / 120f;
@@ -92,6 +121,8 @@ public class HomingSettings
 
     [Header("그리는 순서")]
     public int launcherSortingOrder = 5;
+    public int aimLineSortingOrder = -4;
+    public int trailSortingOrder = 19;
     public int missileSortingOrder = 20;
     public int explosionSortingOrder = 21;
 }
@@ -101,6 +132,10 @@ public class HomingSettings
 /// 발사기(속 빈 삼각형)가 화면 밖에서 지정한 줄 옆으로 와서 자리 잡고, time에 유도탄(채운 삼각형)을 쏜다.
 /// 유도탄은 하트를 따라가는데, 속도는 점점 빨라지고 꺾을 수 있는 각도는 점점 줄어서 결국 피할 수 있다.
 /// 하트에 닿거나, 직사각형 포탄이나 솟아 있는 바닥 포탄에 닿거나, 화면 밖으로 나가면 터지는 모션과 함께 사라진다.
+/// 날아가는 동안 뒤로 하나로 이어진 꼬리가 생긴다. (뒤로 갈수록 가늘어지고 옅어진다)
+///
+/// 유도를 끈 유도탄(straight)은 발사 전에 발사기가 하트 쪽으로 돌아 방향을 맞추고, 고정한 방향으로 곧게 쏜다.
+/// 켜 두면(aimLine) 발사 전까지 그 방향으로 반투명한 선이 보인다.
 ///
 /// 하트를 따라가므로 위치를 노래 시간만으로 정할 수 없다. 대신 노래 시간이 흐른 만큼만
 /// 잘게 나눠 움직인다. 그래서 슬로우가 걸리면 같은 비율로 느려지고, 프레임이 튀어도 경로가 같다.
@@ -117,6 +152,8 @@ public class HomingObstacle : LevelObstacle
     readonly float enterStart;
     readonly float enterTime;         // 발사기가 제자리까지 날아오는 시간 (레벨 값이 없으면 설정값)
     readonly float exitStart;
+    readonly float aimStart;          // 발사기가 하트 쪽으로 돌기 시작 (유도 끔)
+    readonly float aimLock;           // 방향을 고정하는 때 (유도 끔)
     readonly float startSpeedWorld;
     readonly float launcherWorldSize;
     readonly float missileWorldSize;
@@ -126,6 +163,15 @@ public class HomingObstacle : LevelObstacle
     SpriteRenderer missile;
     SpriteRenderer explosionRing;
     SpriteRenderer explosionFlash;
+    SpriteRenderer aimLine;           // 발사 방향 선 (유도 끔 + aimLine)
+    TrailRenderer trail;              // 이어진 꼬리
+    bool trailStarted;                // 발사 순간 꼬리를 지웠는지 (발사기 자리에서 끌려오는 꼬리가 생기지 않게)
+    Color trailColor;                 // 꼬리 색 (바뀔 때만 다시 만든다)
+    static Material trailMaterial;    // 꼬리 머티리얼 (모든 유도탄이 함께 쓴다)
+
+    // 유도를 끈 유도탄의 겨냥
+    bool aimLocked;
+    Vector2 lockedAim;
 
     // 유도탄 상태 (발사 뒤 노래 시간이 흐른 만큼 계산해 둔다)
     bool launched;
@@ -160,6 +206,8 @@ public class HomingObstacle : LevelObstacle
         enterTime = data.enterTime > 0f ? data.enterTime : settings.enterTime;
         enterStart = fireTime - Mathf.Max(settings.leadTime, enterTime);
         exitStart = fireTime + settings.stayTime;
+        aimStart = fireTime - settings.aimTime;
+        aimLock = fireTime - Mathf.Min(settings.aimLockTime, settings.aimTime);
 
         AppearTime = enterStart;
         EndTime = float.MaxValue;   // 언제 터질지 모르므로, 터지면 그때 정한다.
@@ -181,11 +229,49 @@ public class HomingObstacle : LevelObstacle
         explosionFlash = ShapeSprites.CreateRenderer("ExplosionFlash", root.transform,
             ShapeSprites.Circle, Context.Color, settings.explosionSortingOrder);
 
+        // 발사 방향 선은 반투명 경고처럼 빛나지 않는다. (이름이 Warning이면 어둠 기믹에서 빛으로 치지 않는다)
+        aimLine = ShapeSprites.CreateRenderer("Warning", root.transform, ShapeSprites.Square, Context.Color, settings.aimLineSortingOrder);
+        aimLine.enabled = false;
+
+        if (settings.enableTrail) CreateTrail();
+
         // 발사기와 유도탄은 격자 안쪽을 가리킨다.
         launcher.transform.rotation = RotationOf(inward);
         missile.enabled = false;
         explosionRing.enabled = false;
         explosionFlash.enabled = false;
+        aimLocked = false;
+        trailStarted = false;
+    }
+
+    /// <summary>유도탄을 따라다니며 지나간 길을 띠로 그리는 꼬리를 만든다.</summary>
+    void CreateTrail()
+    {
+        if (trailMaterial == null)
+        {
+            trailMaterial = SpriteMaterial.Create("HomingTrail");
+            if (trailMaterial != null) trailMaterial.mainTexture = Texture2D.whiteTexture;
+        }
+
+        var go = new GameObject("MissileTrail");
+        go.transform.SetParent(root.transform, false);
+        trail = go.AddComponent<TrailRenderer>();
+        trail.sharedMaterial = trailMaterial;
+        trail.alignment = LineAlignment.View;        // 2D 카메라를 정면으로 바라보게
+        trail.textureMode = LineTextureMode.Stretch;
+        trail.numCornerVertices = 4;                 // 꺾이는 곳을 둥글게
+        trail.numCapVertices = 4;                    // 끝을 둥글게
+        trail.autodestruct = false;
+        trail.generateLightingData = false;
+        trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        trail.receiveShadows = false;
+        trail.sortingOrder = settings.trailSortingOrder;
+        trail.time = settings.trailTime;
+        trail.minVertexDistance = settings.trailVertexDistance * cell;
+        trail.startWidth = missileWorldSize * settings.trailWidth;
+        trail.endWidth = 0f;
+        trail.emitting = false;
+        trailColor = new Color(-1f, -1f, -1f, -1f);   // 처음에 꼭 색을 넣게
     }
 
     protected override void OnDespawn()
@@ -201,10 +287,86 @@ public class HomingObstacle : LevelObstacle
         settings.sound.PlayAt(fireTime, songTime, previousSongTime);
         tickStartTime = previousSongTime;
         UpdateLauncher(songTime);
+        UpdateAimLine(songTime);
         Simulate(songTime);
         PlayExplodeSound(songTime);
         UpdateMissile(songTime);
+        UpdateTrail(songTime);
         UpdateExplosion(songTime);
+    }
+
+    /// <summary>
+    /// 발사기가 가리키는 방향. 유도를 켠 유도탄은 늘 격자 안쪽이다.
+    /// 유도를 끈 유도탄은 aimStart부터 하트 쪽으로 서서히 돌고, aimLock에 그때 하트가 있던 쪽으로 고정한다.
+    /// </summary>
+    Vector2 AimDirection(float t)
+    {
+        if (!Data.straight || t < aimStart) return inward;
+        if (aimLocked) return lockedAim;
+
+        Vector2 toHeart = inward;
+        if (Context.heart != null)
+        {
+            Vector2 d = (Vector2)Context.heart.transform.position - restPosition;
+            if (d.sqrMagnitude > 0.0001f) toHeart = d.normalized;
+        }
+
+        if (t >= aimLock)
+        {
+            aimLocked = true;
+            lockedAim = toHeart;
+            return lockedAim;
+        }
+
+        float p = Mathf.SmoothStep(0f, 1f, (t - aimStart) / Mathf.Max(0.0001f, aimLock - aimStart));
+        return ((Vector2)Vector3.Slerp(inward, toHeart, p)).normalized;
+    }
+
+    /// <summary>발사 방향 선: 발사기가 돌기 시작할 때 나타나 방향을 따라가고, 고정되면 진해지며, 발사하면 사라진다.</summary>
+    void UpdateAimLine(float t)
+    {
+        bool visible = Data.straight && Data.aimLine && t >= aimStart && t < fireTime;
+        aimLine.enabled = visible;
+        if (!visible) return;
+
+        Vector2 dir = AimDirection(t);
+        Vector2 start = launcher.transform.position;
+        float length = Context.view.width + Context.view.height;   // 화면 끝까지 넉넉히
+        float appear = Mathf.Clamp01((t - aimStart) / 0.1f);
+        float alpha = settings.aimLineAlpha * (aimLocked ? 1f : 0.5f) * appear;
+
+        aimLine.transform.position = start + dir * (length * 0.5f);
+        aimLine.transform.rotation = RotationOf(dir);
+        aimLine.transform.localScale = new Vector3(length, settings.aimLineWidth * cell, 1f);
+        aimLine.color = WarningColor(alpha);
+    }
+
+    /// <summary>이어진 꼬리: 날아가는 동안 유도탄을 따라 그려지고, 터지면 더 그리지 않아 남은 꼬리가 흐려지며 사라진다.</summary>
+    void UpdateTrail(float t)
+    {
+        if (trail == null) return;
+
+        if (launched && !trailStarted)
+        {
+            trail.transform.position = position;
+            trail.Clear();   // 발사기 자리에서 끌려오는 꼬리가 생기지 않게 한 번 지운다.
+            trailStarted = true;
+        }
+
+        bool flying = launched && !exploded;
+        trail.emitting = flying;
+        if (flying) trail.transform.position = position;
+
+        // 화면 반전 중에는 색이 바뀌므로, 색이 달라질 때만 그라디언트를 다시 만든다.
+        Color color = Context.Color;
+        if (color == trailColor) return;
+        trailColor = color;
+
+        var gradient = new Gradient();
+        gradient.SetKeys(
+            new[] { new GradientColorKey(color, 0f), new GradientColorKey(color, 1f) },
+            new[] { new GradientAlphaKey(color.a * settings.trailAlpha, 0f), new GradientAlphaKey(0f, 1f) });
+        trail.colorGradient = gradient;
     }
 
     /// <summary>발사기: 화면 밖에서 들어옴 → 발사 순간 앞으로 튀어나갔다 돌아옴 → 작아지며 사라짐</summary>
@@ -215,12 +377,16 @@ public class HomingObstacle : LevelObstacle
         float scale = Mathf.Lerp(0.6f, 1f, enter);
         float alpha = enter;
 
-        // 발사 순간 앞으로 튀어나간다. (빠르게 나갔다가 천천히 돌아온다)
+        // 유도를 끈 유도탄은 발사 전에 하트 쪽으로 돌아 방향을 맞춘다.
+        Vector2 aim = AimDirection(t);
+        launcher.transform.rotation = RotationOf(aim);
+
+        // 발사 순간 쏘는 방향으로 튀어나간다. (빠르게 나갔다가 천천히 돌아온다)
         if (t >= fireTime && t < fireTime + settings.kickTime)
         {
             float k = (t - fireTime) / settings.kickTime;
             float kick = k < 0.25f ? EaseOutCubic(k / 0.25f) : 1f - EaseInOut((k - 0.25f) / 0.75f);
-            pos += inward * (settings.kickDistance * cell * kick);
+            pos += aim * (settings.kickDistance * cell * kick);
         }
 
         if (t >= exitStart)
@@ -249,12 +415,8 @@ public class HomingObstacle : LevelObstacle
             direction = inward;
             age = 0f;
 
-            // 유도를 끈 유도탄은 쏘는 순간 하트 쪽을 겨냥하고, 그 뒤로는 곧게 날아간다.
-            if (Data.straight && Context.heart != null)
-            {
-                Vector2 toHeart = (Vector2)Context.heart.transform.position - position;
-                if (toHeart.sqrMagnitude > 0.0001f) direction = toHeart.normalized;
-            }
+            // 유도를 끈 유도탄은 발사기가 맞춰 둔 방향으로 쏘고, 그 뒤로는 곧게 날아간다.
+            if (Data.straight) direction = AimDirection(t);
         }
 
         while (!exploded && simulatedTime < t)

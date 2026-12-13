@@ -258,8 +258,7 @@ public class GridView : MonoBehaviour
 
             var strip = warningStrips[i];
             var cells = warnings[i].cells;
-            var c = ScreenInvert.Apply(lineColor);
-            c.a = warningAlpha * Mathf.Lerp(0.5f, 1f, warnings[i].progress);
+            var c = ScreenInvert.Warning(lineColor, warningAlpha * Mathf.Lerp(0.5f, 1f, warnings[i].progress));
 
             strip.enabled = true;
             strip.color = c;

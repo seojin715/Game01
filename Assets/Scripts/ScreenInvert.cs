@@ -11,6 +11,23 @@ public static class ScreenInvert
     /// <summary>지금 반전 중인지</summary>
     public static bool IsInverted { get; set; }
 
+    /// <summary>반전 중 경고 표시를 얼마나 더 진하게 할지 (PlayerHealth의 Inverted Warning Boost가 넣어 준다)</summary>
+    public static float WarningAlphaBoost { get; set; } = 2f;
+
+    /// <summary>
+    /// 반투명 경고 표시의 색. 평소에는 color에 alpha를 곱한 색이고,
+    /// 반전 중(흰 배경)에는 잘 보이도록 검은색으로, 진하기는 WarningAlphaBoost배로 그린다.
+    /// </summary>
+    public static Color Warning(Color color, float alpha)
+    {
+        if (!IsInverted)
+        {
+            color.a *= Mathf.Clamp01(alpha);
+            return color;
+        }
+        return new Color(0f, 0f, 0f, Mathf.Clamp01(color.a * alpha * WarningAlphaBoost));
+    }
+
     /// <summary>반전 중이면 색을 뒤집어(검정↔흰색) 돌려준다. 투명도는 그대로 둔다.</summary>
     public static Color Apply(Color color)
     {

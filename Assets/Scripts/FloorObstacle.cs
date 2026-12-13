@@ -156,7 +156,7 @@ public class FloorObstacle : LevelObstacle
         float size = cellWorld * Mathf.Lerp(1f, settings.warnEndSize, progress);
 
         warning.transform.localScale = Vector3.one * (size * Mathf.Lerp(0.8f, 1f, appear));
-        warning.color = WithAlpha(Context.Color, settings.warnAlpha * appear);
+        warning.color = WarningColor(settings.warnAlpha * appear);
     }
 
     /// <summary>솟아오른 정사각형: 튀어나옴 → 막힌 동안 유지 → 해제 직전 깜빡임 → 작아지며 사라짐</summary>

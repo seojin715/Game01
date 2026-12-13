@@ -133,8 +133,14 @@ public class ObstacleData
     [Tooltip("유도탄의 유도를 끈다. true면 쏘는 순간 하트 쪽으로 겨냥하고 그 뒤로는 곧게 날아간다. 적지 않으면 끝까지 하트를 따라간다.")]
     public bool straight;
 
+    [Tooltip("유도를 끈 유도탄에서, 발사 전까지 발사 방향을 반투명한 선으로 보여 준다.")]
+    public bool aimLine;
+
     [Tooltip("레이저 차지 시간 (초): time 몇 초 전부터 원이 커지며 날개가 벌어지는지. 0이거나 적지 않으면 기본값")]
     public float chargeTime;
+
+    [Tooltip("직사각형 포탄이 격자를 지나가지 않고, range칸까지 나왔다가 나온 포탈로 되돌아간다. (range, holdTime을 함께 쓴다)")]
+    public bool returns;
 
     [Tooltip("직사각형 포탄의 길이 (칸, 날아가는 방향). 0이거나 적지 않으면 기본값")]
     public float length;

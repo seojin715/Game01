@@ -334,7 +334,7 @@ public class LaserObstacle : LevelObstacle
 
         // 나타날 때 두께가 살짝 커지면서 선명해진다.
         warning.transform.localScale = BarScale(gridLength, beamThickness * Mathf.Lerp(0.6f, 1f, appear));
-        warning.color = WithAlpha(Context.Color, alpha);
+        warning.color = WarningColor(alpha);
     }
 
     /// <summary>

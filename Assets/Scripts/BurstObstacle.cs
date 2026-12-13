@@ -4,7 +4,7 @@ using UnityEngine;
 /// <summary>분열탄이 오기 전에 보여 주는 반투명 경고</summary>
 public enum BurstWarningStyle
 {
-    PathAndCross,   // 포탄이 칸까지 올 이동 경로 + 돌기 시작한 뒤 조각이 지나갈 십자 줄
+    PathAndMarks,   // 포탄이 칸까지 올 이동 경로 + 돌기 시작한 뒤 포탄 옆 네 방향의 납작한 삼각형 (갈라질 방향)
     PathOnly,       // 이동 경로만
     None,           // 경고 없음
 }
@@ -14,8 +14,8 @@ public enum BurstWarningStyle
 public class BurstSettings
 {
     [Header("회전과 경고")]
-    [Tooltip("PathAndCross: 이동 경로 + 돌기 시작한 뒤 십자 줄 / PathOnly: 이동 경로만 / None: 경고 없음")]
-    public BurstWarningStyle warningStyle = BurstWarningStyle.PathAndCross;
+    [Tooltip("PathAndMarks: 이동 경로 + 돌기 시작한 뒤 포탄 옆에 갈라질 방향을 납작한 삼각형으로 / PathOnly: 이동 경로만 / None: 경고 없음")]
+    public BurstWarningStyle warningStyle = BurstWarningStyle.PathAndMarks;
 
     [Tooltip("시계 방향으로 도는 각도. 315도면 대각선을 향하던 뾰족한 끝이 상하좌우를 향하게 된다.")]
     public float rotateDegrees = 315f;
@@ -84,13 +84,22 @@ public class BurstSettings
     [Tooltip("이동 경로 경고의 불투명도. 포탄이 화면에 들어올 때 나타나고 칸에 도착하면 사라진다.")]
     [Range(0f, 1f)] public float pathWarnAlpha = 0.18f;
 
-    [Tooltip("십자 줄 경고의 불투명도. 돌기 시작할 때 나타나고 갈라지면 사라진다.")]
-    [Range(0f, 1f)] public float lineWarnAlpha = 0.14f;
-
-    [Tooltip("이동 경로와 십자 줄 경고의 폭 (칸 대비)")]
+    [Tooltip("이동 경로 경고의 폭 (칸 대비)")]
     [Range(0.05f, 1f)] public float lineWarnWidth = 0.5f;
 
-    [Tooltip("돌기 시작하고 나서 십자 줄 경고가 나타나기까지 늦추는 시간 (노래 시간, 초). 크게 잡아도 갈라지기 전에는 나타난다.")]
+    [Tooltip("갈라질 방향 표시(납작한 삼각형)의 불투명도. 돌기 시작할 때 나타나 조금씩 진해지고 갈라지면 사라진다.")]
+    [Range(0f, 1f)] public float markAlpha = 0.4f;
+
+    [Tooltip("방향 표시 삼각형의 너비 (칸 대비, 갈라지는 방향과 수직)")]
+    [Range(0.05f, 1f)] public float markWidth = 0.4f;
+
+    [Tooltip("방향 표시 삼각형의 높이 (칸 대비, 갈라지는 방향). 작을수록 납작하다.")]
+    [Range(0.02f, 0.5f)] public float markLength = 0.14f;
+
+    [Tooltip("포탄 가장자리에서 방향 표시까지 띄우는 거리 (칸 대비)")]
+    [Range(0f, 0.5f)] public float markGap = 0.1f;
+
+    [Tooltip("돌기 시작하고 나서 방향 표시가 나타나기까지 늦추는 시간 (노래 시간, 초). 크게 잡아도 갈라지기 전에는 나타난다.")]
     [Min(0f)] public float crossWarnDelay = 0.08f;
 
     [Tooltip("경고가 나타나는 시간")]
@@ -148,6 +157,7 @@ public class BurstObstacle : LevelObstacle
     readonly SpriteRenderer[] pieces = new SpriteRenderer[PieceCount];
     SpriteRenderer centerWarning;
     readonly SpriteRenderer[] armWarnings = new SpriteRenderer[PieceCount];
+    readonly SpriteRenderer[] markWarnings = new SpriteRenderer[PieceCount];   // 갈라질 방향 표시 (납작한 삼각형)
 
     public BurstObstacle(ObstacleData data, ObstacleContext context, BurstSettings settings, Vector2Int targetCell, GridSide side)
         : base(data, context)
@@ -193,7 +203,7 @@ public class BurstObstacle : LevelObstacle
         waitStart = moveStart - settings.waitTime;
         flyStart = waitStart - settings.enterTime;
 
-        // 돌기 시작하고 살짝 뒤에 십자 줄을 보여 준다. 갈라지기 전에는 잠깐이라도 보이게 한다.
+        // 돌기 시작하고 살짝 뒤에 갈라질 방향을 보여 준다. 갈라지기 전에는 잠깐이라도 보이게 한다.
         warnStart = Mathf.Min(rotateStart + settings.crossWarnDelay, splitTime - settings.warnAppearTime);
 
         // 경고: 그 시간 격자의 벽에서 칸 가운데까지 오는 네 팔과 가운데. 포탄이 오는 쪽 팔이 이동 경로다.
@@ -234,9 +244,23 @@ public class BurstObstacle : LevelObstacle
         {
             centerWarning = CreateWarning(centerRect);
             Rect[] arms = { armLeft, armRight, armDown, armUp };
+            armWarnings[pathArm] = CreateWarning(arms[pathArm]);
+        }
+
+        // 갈라질 네 방향(왼쪽, 오른쪽, 아래, 위)마다 포탄 옆에 바깥을 향하는 납작한 삼각형을 둔다.
+        if (settings.warningStyle == BurstWarningStyle.PathAndMarks)
+        {
+            Vector2[] directions = { Vector2.left, Vector2.right, Vector2.down, Vector2.up };
+            float length = settings.markLength * cell;
+            float distance = radius + settings.markGap * cell + length * 0.5f;
             for (int i = 0; i < PieceCount; i++)
             {
-                if (i == pathArm || settings.warningStyle == BurstWarningStyle.PathAndCross) armWarnings[i] = CreateWarning(arms[i]);
+                var mark = ShapeSprites.CreateRenderer("Warning", root.transform, ShapeSprites.Triangle, Context.Color, settings.warningSortingOrder);
+                mark.transform.position = center + directions[i] * distance;
+                mark.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(directions[i].y, directions[i].x) * Mathf.Rad2Deg);
+                mark.transform.localScale = new Vector3(length, settings.markWidth * cell, 1f);   // 삼각형 그림은 뾰족한 끝이 +x를 향한다.
+                mark.enabled = false;
+                markWarnings[i] = mark;
             }
         }
     }
@@ -256,6 +280,7 @@ public class BurstObstacle : LevelObstacle
         root = null;
         centerWarning = null;
         Array.Clear(armWarnings, 0, armWarnings.Length);
+        Array.Clear(markWarnings, 0, markWarnings.Length);
     }
 
     public override void Tick(float songTime, float previousSongTime)
@@ -272,8 +297,7 @@ public class BurstObstacle : LevelObstacle
 
     /// <summary>
     /// 경고. 이동 경로는 포탄이 들어올 때 나타나서 칸에 도착하면 사라진다.
-    /// 십자 줄은 돌기 시작할 때 나타나 조금씩 진해지고, 갈라지면 사라진다.
-    /// 같은 자리의 경고는 더 진한 쪽 하나로 그린다. (겹쳐서 진해지지 않게)
+    /// 갈라질 방향 표시(포탄 옆 납작한 삼각형)는 돌기 시작할 때 나타나 조금씩 진해지고, 갈라지면 사라진다.
     /// </summary>
     void UpdateWarnings(float t)
     {
@@ -285,32 +309,30 @@ public class BurstObstacle : LevelObstacle
             path = settings.pathWarnAlpha * pathIn * pathOut;
         }
 
-        float cross = 0f;
-        if (settings.warningStyle == BurstWarningStyle.PathAndCross && t >= warnStart && t < splitTime)
+        float mark = 0f;
+        if (settings.warningStyle == BurstWarningStyle.PathAndMarks && t >= warnStart && t < splitTime)
         {
             float appear = EaseOutCubic((t - warnStart) / settings.warnAppearTime);
             float progress = Mathf.Lerp(0.5f, 1f, Mathf.Clamp01((t - warnStart) / Mathf.Max(0.001f, splitTime - warnStart)));
-            cross = settings.lineWarnAlpha * progress * appear;
+            mark = settings.markAlpha * progress * appear;
         }
 
         if (t >= splitTime)
         {
             path = 0f;
-            cross = 0f;
+            mark = 0f;
         }
 
-        PaintWarning(centerWarning, Mathf.Max(path, cross));
-        for (int i = 0; i < PieceCount; i++)
-        {
-            PaintWarning(armWarnings[i], i == pathArm ? Mathf.Max(path, cross) : cross);
-        }
+        PaintWarning(centerWarning, path);
+        PaintWarning(armWarnings[pathArm], path);
+        for (int i = 0; i < PieceCount; i++) PaintWarning(markWarnings[i], mark);
     }
 
     void PaintWarning(SpriteRenderer warning, float alpha)
     {
         if (warning == null) return;
         warning.enabled = alpha > 0f && warning.transform.localScale.x > 0f && warning.transform.localScale.y > 0f;
-        warning.color = WithAlpha(Context.Color, alpha);
+        warning.color = WarningColor(alpha);
     }
 
     /// <summary>갈라지기 전: 날아오고, 돌고, 움츠러든다.</summary>

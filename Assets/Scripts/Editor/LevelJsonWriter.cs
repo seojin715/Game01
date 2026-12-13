@@ -47,6 +47,7 @@ public static class LevelJsonWriter
                 SideLine(sb, o);
                 Optional(sb, "speed", o.speed);
                 if (o.type == "homing" && o.straight) sb.Append(", \"straight\": true");   // 유도 끔
+                if (o.type == "homing" && o.straight && o.aimLine) sb.Append(", \"aimLine\": true");   // 발사 방향 선
                 break;
 
             case "block":
@@ -54,6 +55,12 @@ public static class LevelJsonWriter
                 Optional(sb, "speed", o.speed);
                 Optional(sb, "length", o.length);
                 Optional(sb, "thickness", o.thickness);
+                if (o.returns)
+                {
+                    sb.Append(", \"returns\": true");
+                    Optional(sb, "range", o.range);
+                    Optional(sb, "holdTime", o.holdTime);
+                }
                 break;
 
             case "boomerang":

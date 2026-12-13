@@ -206,6 +206,9 @@ public abstract class LevelObstacle
         return Vector2.Distance(point, a + ab * t);
     }
 
+    /// <summary>반투명 경고 표시의 색. 무적 중 화면이 반전되면(흰 배경) 검은색으로 더 진하게 그린다.</summary>
+    protected Color WarningColor(float alpha) => ScreenInvert.Warning(Context.color, alpha);
+
     /// <summary>색의 투명도에 alpha(0~1)를 곱한다. 등장과 소멸의 페이드에 쓴다.</summary>
     protected static Color WithAlpha(Color color, float alpha)
     {

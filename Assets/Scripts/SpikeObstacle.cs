@@ -170,7 +170,7 @@ public class SpikeObstacle : LevelObstacle
         float alpha = settings.warnAlpha * Mathf.Lerp(0.5f, 1f, progress) * appear;
 
         PlaceTriangle(warning, 1f, Mathf.Lerp(0.8f, 1f, appear));
-        warning.color = WithAlpha(Context.Color, alpha);
+        warning.color = WarningColor(alpha);
     }
 
     /// <summary>가시: 모양은 그대로 두고 벽 밖으로 나온 만큼만 위치를 옮긴다. 벽 뒤 부분은 잘려서 안 보인다.</summary>

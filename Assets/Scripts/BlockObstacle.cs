@@ -10,6 +10,13 @@ public class BlockSettings
     [Tooltip("날아가는 속도 기본값 (칸/초). 레벨 데이터에 speed가 있으면 그 값을 쓴다.")]
     [Min(0.1f)] public float speed = 6f;
 
+    [Header("되돌아가기 (레벨에서 returns를 켠 직사각형)")]
+    [Tooltip("range가 없거나 0일 때, 앞면이 격자 안으로 몇 칸까지 들어왔다가 되돌아가는지")]
+    [Min(0.1f)] public float returnRange = 2f;
+
+    [Tooltip("holdTime이 없거나 0일 때, 가장 깊이 들어온 자리에서 멈춰 있는 시간 (초)")]
+    [Min(0f)] public float returnHoldTime = 0.3f;
+
     [Header("크기 기본값 (칸, 레벨 데이터에 없을 때)")]
     [Tooltip("날아가는 방향의 길이. 위에서 날아오면 세로 길이다.")]
     [Min(0.1f)] public float length = 3f;
@@ -28,7 +35,10 @@ public class BlockSettings
     [Range(0f, 0.5f)] public float cornerRadius = 0.12f;
 
     [Header("포탈")]
-    [Tooltip("포탈이 생기는 곳: 날아오는 쪽 화면 끝에서 안쪽으로 이만큼 (칸 대비). 격자에 너무 가까우면 격자 바로 바깥 반 칸에 생긴다.")]
+    [Tooltip("포탈이 생기는 곳: 격자 벽에서 바깥으로 이만큼 (칸 대비). 작을수록 격자 가까이에서 나온다. 0이면 아래 Portal Screen Margin대로 화면 끝 가까이에 생긴다. (최소 반 칸, 화면 밖으로는 나가지 않는다)")]
+    [Min(0f)] public float portalGridDistance = 1.5f;
+
+    [Tooltip("Portal Grid Distance가 0일 때: 날아오는 쪽 화면 끝에서 안쪽으로 이만큼 (칸 대비)에 포탈이 생긴다.")]
     [Min(0f)] public float portalScreenMargin = 0.5f;
 
     [Tooltip("포탈이 직사각형 두께보다 양쪽으로 더 긴 정도 (칸 대비, 한쪽)")]
@@ -117,7 +127,14 @@ public class BlockObstacle : LevelObstacle
     readonly float acrossMax;
     readonly float portalCell;     // 포탈 위치 (칸 단위, 날아가는 축)
     readonly float emergeTime;     // 앞면이 포탈에서 나오기 시작하는 노래 시간
-    readonly float outTime;        // 뒷면까지 포탈에서 다 나온 노래 시간
+    readonly float outTime;        // 포탈이 닫히기 시작하는 노래 시간 (뒷면까지 다 나왔거나, 되돌아가 다 들어간 때)
+
+    // 되돌아가는 직사각형: 포탈에서 나와 점점 느려지며 멈췄다가, 다시 빨라지며 포탈로 들어간다.
+    readonly bool returns;
+    readonly float decel;          // 느려지는 정도 (칸/초²)
+    readonly float brakeTime;      // 나와서 멈출 때까지 (= 멈췄다가 다시 들어갈 때까지) 걸리는 시간
+    readonly float stopDistance;   // 포탈에서 멈추는 자리까지 거리 (칸)
+    readonly float holdTime;       // 멈춰 있는 시간
     readonly Quaternion glowRotation;
 
     GameObject root;
@@ -169,8 +186,32 @@ public class BlockObstacle : LevelObstacle
         glowRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(inward.y, inward.x) * Mathf.Rad2Deg);
         Vector2 edgePoint = EdgePoint(grid, side, data.line, data.time);
         float behind = Vector2.Distance(edgePoint, OutsideView(context.view, edgePoint, -inward, 0f)) / cell;
-        float portalDistance = Mathf.Max(0.5f, behind - settings.portalScreenMargin);
+        float screenDistance = behind - settings.portalScreenMargin;   // 화면 끝 가까이
+        float portalDistance = settings.portalGridDistance > 0f
+            ? Mathf.Min(settings.portalGridDistance, screenDistance)   // 격자에서 정한 거리 (화면 밖으로는 나가지 않게)
+            : screenDistance;
+        portalDistance = Mathf.Max(0.5f, portalDistance);
         portalCell = edgeCell - sign * portalDistance;
+
+        returns = data.returns;
+        if (returns)
+        {
+            // 앞면이 격자 안으로 range칸 들어온 자리에서 멈추도록, 처음 속도(speed)에서 일정하게 느려진다.
+            // time에 앞면이 격자(벽)에 닿도록 나오는 시간을 거꾸로 계산한다.
+            float range = data.range > 0f ? data.range : settings.returnRange;
+            stopDistance = portalDistance + range;
+            decel = speedCells * speedCells / (2f * stopDistance);
+            brakeTime = speedCells / decel;
+            holdTime = data.holdTime > 0f ? data.holdTime : settings.returnHoldTime;
+
+            float toEdge = (speedCells - Mathf.Sqrt(Mathf.Max(0f, speedCells * speedCells - 2f * decel * portalDistance))) / decel;
+            emergeTime = data.time - toEdge;
+            outTime = emergeTime + brakeTime * 2f + holdTime;   // 다시 포탈로 다 들어간 때
+
+            AppearTime = emergeTime - settings.portalOpenTime;
+            EndTime = outTime + settings.portalCloseTime;
+            return;
+        }
 
         // 앞면이 포탈에서 나오기 시작해서, 뒷면이 반대편 화면 밖으로 나가면 끝난다.
         float ahead = Vector2.Distance(edgePoint, OutsideView(context.view, edgePoint, inward, 0f)) / cell;
@@ -179,6 +220,25 @@ public class BlockObstacle : LevelObstacle
 
         AppearTime = emergeTime - settings.portalOpenTime;
         EndTime = Mathf.Max(data.time + (ahead + length) / speedCells, outTime + settings.portalCloseTime);
+    }
+
+    /// <summary>
+    /// 노래 시간 t에 포탈에서 앞면까지 나온 거리(칸)와 움직이는 방향(+1 나감, -1 들어감, 0 멈춤).
+    /// 되돌아가는 직사각형만 쓴다. 포탈 뒤(음수)에서는 보이지 않는다.
+    /// </summary>
+    float ReturnDistance(float t, out int moving)
+    {
+        float tau = t - emergeTime;
+        if (tau < 0f) { moving = 1; return speedCells * tau; }
+        if (tau < brakeTime) { moving = 1; return speedCells * tau - 0.5f * decel * tau * tau; }
+
+        tau -= brakeTime;
+        if (tau < holdTime) { moving = 0; return stopDistance; }
+
+        tau -= holdTime;
+        moving = -1;
+        if (tau < brakeTime) return stopDistance - 0.5f * decel * tau * tau;
+        return -speedCells * (tau - brakeTime);   // 포탈 안으로 다 들어갔다.
     }
 
     protected override void OnSpawn()
@@ -231,7 +291,11 @@ public class BlockObstacle : LevelObstacle
 
         settings.sound.PlayAt(Data.time, songTime, previousSongTime);
 
-        float front = edgeCell + sign * speedCells * (songTime - Data.time);
+        // 앞면과 뒷면 위치. 움직이는 방향(moving)에 따라 미는 면이 바뀐다. (되돌아갈 때는 뒷면이 민다)
+        int moving = 1;
+        float front = returns
+            ? portalCell + sign * ReturnDistance(songTime, out moving)
+            : edgeCell + sign * speedCells * (songTime - Data.time);
         float back = front - sign * length;
 
         currentSongTime = songTime;
@@ -244,7 +308,8 @@ public class BlockObstacle : LevelObstacle
         UpdatePortal(songTime);
         UpdateBody(front, back);
         UpdateBlockedCells(front, back);
-        PushHeart(front, back);
+        if (moving > 0) PushHeart(front, back, sign);
+        else if (moving < 0) PushHeart(back, front, -sign);
         UpdateTouch(songTime - previousSongTime);
     }
 
@@ -431,7 +496,10 @@ public class BlockObstacle : LevelObstacle
     /// 하트가 이 직사각형의 줄에 있고 앞면이 닿으면, 날아가는 방향으로 밀어낸다.
     /// 밀려날 칸에 들어갈 수 없으면 끼어서 피해를 주고, 그 뒤로는 하트를 지나간다.
     /// </summary>
-    void PushHeart(float front, float back)
+    /// <param name="front">움직이는 쪽 면 (미는 면)</param>
+    /// <param name="back">반대쪽 면</param>
+    /// <param name="sign">움직이는 방향 (칸 좌표가 커지는 쪽이면 +1)</param>
+    void PushHeart(float front, float back, float sign)
     {
         var mover = Context.mover;
         if (crushed || mover == null || mover.IsWrapping) return;
@@ -470,11 +538,11 @@ public class BlockObstacle : LevelObstacle
         }
 
         // 하트가 직사각형에 겹쳐 보이지 않게, 앞면에서 pushGap만큼 앞에 붙잡아 둔다.
-        KeepAheadOfFront(reach, back);
+        KeepAheadOfFront(reach, back, sign);
     }
 
     /// <summary>하트 중심이 앞면 + 간격보다 뒤에 있으면(직사각형 뒷면보다는 앞이면) 그 자리로 옮겨 둔다.</summary>
-    void KeepAheadOfFront(float reach, float back)
+    void KeepAheadOfFront(float reach, float back, float sign)
     {
         var mover = Context.mover;
         var grid = Context.grid;
