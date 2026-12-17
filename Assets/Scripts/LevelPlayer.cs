@@ -16,6 +16,8 @@ using UnityEngine.InputSystem;
 ///
 /// 어둠 기믹(type "dark")도 여기서 맡는다. 어두워지면 포탄과 발사기가 더 밝게 빛나고(Bloom),
 /// 포탄·발사기·하트 주변에만 격자 선이 보이도록 빛 자리를 격자 선 셰이더에 넘긴다. (Darkness.cs)
+///
+/// 모두 지우기(type "clear")도 여기서 맡는다. 그 시간에 나와 있는 장애물, 발사기, 경고를 한꺼번에 없앤다.
 /// </summary>
 public class LevelPlayer : MonoBehaviour
 {
@@ -64,9 +66,15 @@ public class LevelPlayer : MonoBehaviour
     [Header("어둠")]
     public DarkSettings dark = new DarkSettings();
 
+    [Header("모두 지우기")]
+    public ClearSettings clear = new ClearSettings();
+
     [Header("레벨 에디터 미리보기")]
     [Tooltip("미리보기 중 이 키를 누르면 그 노래 시간을 레벨 에디터 타임라인에 하늘색으로 표시한다. (평소 게임에서는 아무 일도 없다)")]
     public Key previewMarkKey = Key.M;
+
+    [Tooltip("미리보기 중 이 키를 누르면 미리보기를 정지한다. (플레이 모드가 꺼진다. 평소 게임에서는 아무 일도 없다)")]
+    public Key previewStopKey = Key.Space;
 
     /// <summary>읽어 들인 레벨. 읽지 못했으면 null.</summary>
     public LevelData Level { get; private set; }
@@ -83,7 +91,8 @@ public class LevelPlayer : MonoBehaviour
     readonly Dictionary<int, GridSide> groupSides = new Dictionary<int, GridSide>();   // 묶음마다 정해 둔 랜덤 쪽
 
     static readonly int ColorProperty = Shader.PropertyToID("_Color");
-    readonly List<(float time, bool on)> darkEvents = new List<(float, bool)>();   // 어둠 켜기/끄기 (시간 순)
+    readonly List<(float time, bool on, NeonFlicker flicker)> darkEvents = new List<(float, bool, NeonFlicker)>();   // 어둠 켜기/끄기 (시간 순)
+    readonly List<float> clearTimes = new List<float>();   // 모두 지우기 이벤트 시간 (시간 순)
     readonly List<SpriteRenderer> renderers = new List<SpriteRenderer>();
     readonly Dictionary<SpriteRenderer, bool> isMarker = new Dictionary<SpriteRenderer, bool>();   // 렌더러마다 경고 표시인지 (이름은 한 번만 읽는다)
     readonly Dictionary<SpriteRenderer, bool> isProjectile = new Dictionary<SpriteRenderer, bool>();   // 렌더러마다 날아가는 포탄인지
@@ -92,6 +101,9 @@ public class LevelPlayer : MonoBehaviour
 
     void Awake()
     {
+        // 메뉴 화면에서는 GameScreens가 꺼 둔다. 꺼져 있으면 레벨을 읽지 않는다.
+        if (!enabled) return;
+
         if (clock == null) clock = FindAnyObjectByType<SongClock>();
         if (grid == null) grid = FindAnyObjectByType<GameGrid>();
         if (heart == null) heart = FindAnyObjectByType<HeartView>();
@@ -164,6 +176,7 @@ public class LevelPlayer : MonoBehaviour
         SetUpWalls();
         SetUpPortals();
         SetUpDarkness();
+        SetUpClears();
         obstacleGlowMaterial = SpriteMaterial.Create("ObstacleGlow");
 
         context = new ObstacleContext
@@ -173,6 +186,7 @@ public class LevelPlayer : MonoBehaviour
             mover = mover,
             color = Level.GetObstacleColor(),
             beatLength = Level.bpm > 0f ? 60f / Level.bpm : 0.5f,
+            launcherAtBase = Level.launcherAtBase,
             container = container,
             // 화면 밖 위치는 격자가 가장 넓을 때의 화면을 기준으로 정한다. (카메라가 물러나도 밖이도록)
             view = grid.ViewRectFor(grid.MaxBounds),
@@ -198,6 +212,12 @@ public class LevelPlayer : MonoBehaviour
                 case "boomerang":
                 case "burst":
                 case "block":
+                    // 바닥 포탄을 홀수/짝수 칸 모두에 한꺼번에
+                    if (type == "floor" && data.FloorPattern != "")
+                    {
+                        AddFloorPattern(data, i);
+                        break;
+                    }
                     // target이 있으면 자리를 나타날 때 정한다. (무작위, 하트가 있는 줄)
                     AddIfValid(string.IsNullOrWhiteSpace(data.target) || data.IsAngledLaser ? CreateObstacle(type, data, i) : CreateTargeted(type, data, i));
                     break;
@@ -205,7 +225,9 @@ public class LevelPlayer : MonoBehaviour
                 case "wall":
                 case "portal":
                 case "dark":
-                    break;   // 벽 이동, 텔레포트, 어둠은 위에서 따로 모았다.
+                case "clear":
+                case "text":
+                    break;   // 벽 이동, 텔레포트, 어둠, 모두 지우기는 위에서 따로 모았다. 안내 문구는 GameScreens가 보여 준다.
 
                 default:
                     Debug.LogWarning($"레벨 장애물 #{i}: 모르는 종류 '{data.type}'라서 건너뜁니다.");
@@ -279,7 +301,7 @@ public class LevelPlayer : MonoBehaviour
         SoundEffects.Preload(
             cannon.sound.clip, laser.fireSound, floor.sound.clip, floor.offSound.clip,
             homing.sound.clip, homing.explodeSound.clip, spike.sound.clip, boomerang.sound.clip,
-            burst.sound.clip, block.sound.clip, health != null ? health.hitSound : null,
+            burst.sound.clip, block.sound.clip, clear.sound.clip, health != null ? health.hitSound : null,
             mover != null ? mover.teleportSound : null);
     }
 
@@ -400,6 +422,7 @@ public class LevelPlayer : MonoBehaviour
     /// </summary>
     bool HasLauncherAt(GridSide side, int line, float start, float end, bool isLaser)
     {
+        end = Mathf.Min(end, ClearTimeAfter(start));   // 모두 지우기로 사라지면 그때 자리가 빈다.
         foreach (var obstacle in schedule)
         {
             var other = obstacle.Resolved;   // 아직 자리를 정하지 않은 장애물은 발사기 자리가 없다.
@@ -410,7 +433,8 @@ public class LevelPlayer : MonoBehaviour
                 && GridSideUtil.IsHorizontal(other.LauncherSide.Value) == GridSideUtil.IsHorizontal(side);
             if (!sameSlot && !sameBeam) continue;
 
-            if (other.AppearTime < end && other.LauncherEndTime > start) return true;
+            float otherEnd = Mathf.Min(other.LauncherEndTime, ClearTimeAfter(other.AppearTime));
+            if (other.AppearTime < end && otherEnd > start) return true;
         }
         return false;
     }
@@ -676,12 +700,47 @@ public class LevelPlayer : MonoBehaviour
         foreach (var data in Level.obstacles)
         {
             if (data == null || data.type == null || data.type.Trim().ToLowerInvariant() != "dark") continue;
-            darkEvents.Add((data.time, data.enabled));
+
+            // 깜빡이는 모양은 여기서 한 번 무작위로 정해 둔다. (깜빡이지 않게 했으면 null)
+            float flickerTime = data.flickerTime > 0f ? data.flickerTime : dark.flickerTime;
+            darkEvents.Add((data.time, data.enabled, data.enabled && dark.flickerCount > 0 ? dark.CreateFlicker(flickerTime) : null));
         }
         darkEvents.Sort((a, b) => a.time.CompareTo(b.time));
     }
 
-    /// <summary>노래 시간 t일 때 어두운 정도 (0~1). 이벤트 시간부터 transitionTime 동안 부드럽게 바뀐다.</summary>
+    /// <summary>레벨의 모두 지우기 이벤트(type "clear") 시간을 순서대로 모은다.</summary>
+    void SetUpClears()
+    {
+        clearTimes.Clear();
+        foreach (var data in Level.obstacles)
+        {
+            if (data == null || data.type == null || data.type.Trim().ToLowerInvariant() != "clear") continue;
+            clearTimes.Add(data.time);
+        }
+        clearTimes.Sort();
+    }
+
+    /// <summary>노래 시간 t에 나타난 장애물이 모두 지우기로 사라지는 시간. 그 뒤에 이벤트가 없으면 무한대다.</summary>
+    float ClearTimeAfter(float t)
+    {
+        foreach (float clearTime in clearTimes)
+        {
+            if (clearTime > t) return clearTime;
+        }
+        return float.PositiveInfinity;
+    }
+
+    /// <summary>지금 나와 있는 장애물을 연출 없이 바로 없앤다. 판정도 멈추고 막아 둔 칸도 풀린다.</summary>
+    void ClearActive()
+    {
+        foreach (var obstacle in active) obstacle.Despawn();
+        active.Clear();
+    }
+
+    /// <summary>
+    /// 노래 시간 t일 때 어두운 정도 (0~1).
+    /// 어두워질 때는 네온 불빛처럼 깜빡이다 꺼지고(NeonFlicker), 다시 밝아질 때는 부드럽게 바뀐다.
+    /// </summary>
     float DarknessAt(float t)
     {
         int last = -1;
@@ -690,6 +749,9 @@ public class LevelPlayer : MonoBehaviour
 
         float before = last > 0 && darkEvents[last - 1].on ? 1f : 0f;
         float after = darkEvents[last].on ? 1f : 0f;
+        var flicker = darkEvents[last].flicker;
+        if (after > before && flicker != null) return flicker.DarknessAt(t - darkEvents[last].time);
+
         float u = Mathf.SmoothStep(0f, 1f, (t - darkEvents[last].time) / dark.transitionTime);
         return Mathf.Lerp(before, after, u);
     }
@@ -707,6 +769,31 @@ public class LevelPlayer : MonoBehaviour
         string range = horizontal ? $"가로줄 {bounds.FirstRow}~{bounds.LastRow}" : $"세로줄 {bounds.FirstColumn}~{bounds.LastColumn}";
         if (!rebuilding) Debug.Log($"레벨 장애물 #{index} ({data}): 그 시간의 격자에 {data.line}번 줄이 없어서 나오지 않습니다. (그때 {range})");
         return false;
+    }
+
+    /// <summary>
+    /// 바닥 포탄 pattern: 그 시간의 격자에서 x+y가 홀수(odd)나 짝수(even)인 칸마다 바닥 포탄을 하나씩 만든다.
+    /// 소리는 첫 칸 하나만 낸다.
+    /// </summary>
+    void AddFloorPattern(ObstacleData data, int index)
+    {
+        int parity = data.FloorPattern == "odd" ? 1 : 0;
+        var b = grid.BoundsAt(data.time);
+        bool first = true;
+        for (int y = b.FirstRow; y <= b.LastRow; y++)
+        {
+            for (int x = b.FirstColumn; x <= b.LastColumn; x++)
+            {
+                if (((x + y) & 1) != parity) continue;   // 음수 칸 번호도 & 1로 홀짝을 맞게 구한다.
+
+                var one = JsonUtility.FromJson<ObstacleData>(JsonUtility.ToJson(data));
+                one.pattern = "";
+                one.target = "";
+                one.cell = new[] { x, y };
+                AddIfValid(new FloorObstacle(one, context, floor, new Vector2Int(x, y), first));
+                first = false;
+            }
+        }
     }
 
     void AddIfValid(LevelObstacle obstacle)
@@ -728,6 +815,12 @@ public class LevelPlayer : MonoBehaviour
             {
                 LevelPreview.MarkTimes.Add(clock.SongTime);
             }
+
+            // 정지 키: 에디터 창에 알려서 플레이 모드를 끈다.
+            if (keyboard != null && previewStopKey != Key.None && keyboard[previewStopKey].wasPressedThisFrame)
+            {
+                LevelPreview.StopRequested = true;
+            }
         }
 
         float time = clock.SongTime;
@@ -740,11 +833,19 @@ public class LevelPlayer : MonoBehaviour
         // 카메라가 격자에 맞춰 물러나거나 다가오므로, 지금 화면 범위를 장애물에 알려 준다. (유도탄이 화면 밖을 판단할 때 쓴다)
         if (context != null) context.view = GetCameraView();
 
+        // 모두 지우기 시간을 지났으면 나와 있는 것을 없앤다. 그 뒤에 나타나는 장애물은 아래에서 평소처럼 나온다.
+        foreach (float clearTime in clearTimes)
+        {
+            clear.sound.PlayAt(clearTime, time, previousTime);
+            if (previousTime < clearTime && clearTime <= time) ClearActive();
+        }
+
         // 등장할 때가 된 장애물을 내보낸다.
         while (nextIndex < schedule.Count && schedule[nextIndex].AppearTime <= time)
         {
             var obstacle = schedule[nextIndex++];
             if (obstacle.EndTime <= time) continue;   // 중간 시간부터 시작했을 때 이미 끝난 것은 건너뛴다.
+            if (ClearTimeAfter(obstacle.AppearTime) <= time) continue;   // 이미 모두 지우기로 사라진 것도 건너뛴다.
             obstacle.Spawn();
             active.Add(obstacle);
         }
@@ -776,7 +877,8 @@ public class LevelPlayer : MonoBehaviour
         Darkness.Begin(level);
 
         // 어두울수록 1보다 밝게 그려서 Bloom으로 빛나게 한다. (밝을 때는 1이라 보통과 같다)
-        Color glow = SpriteMaterial.Glow(Color.white, Mathf.Lerp(1f, dark.glowIntensity, level));
+        // 포스터 촬영 도구가 빛을 켰으면 그 밝기와 둘 중 큰 값을 쓴다.
+        Color glow = SpriteMaterial.Glow(Color.white, Mathf.Max(Mathf.Lerp(1f, dark.glowIntensity, level), PosterCapture.ObstacleGlow));
         if (obstacleGlowMaterial != null) obstacleGlowMaterial.SetColor(ColorProperty, glow);
         if (context != null && context.clippedMaterial != null) context.clippedMaterial.SetColor(ColorProperty, glow);
         if (context != null && context.burstMaterial != null) context.burstMaterial.SetColor(ColorProperty, glow);

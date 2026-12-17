@@ -121,7 +121,7 @@ public partial class LevelEditorWindow : EditorWindow
         EditorGUILayout.EndHorizontal();
 
         EditorGUILayout.LabelField(
-            "더블클릭: 추가 · 끌기: 이동 · 빈 곳에서 끌기: 네모 안 고르기 · Ctrl+클릭: 여러 개 고르기 · Delete: 삭제 · Ctrl+C / Ctrl+V: 복사 / 주황선에 붙여넣기 · 휠: 좌우 이동 · Ctrl+휠: 확대 · Ctrl+Z: 되돌리기 · 좌우 화살표: 배치 단위만큼 이동 · 미리보기 중 눈금 클릭: 그 시간으로 이동 · 미리보기 중 M: 그 시간 표시 · 눈금의 하늘색 표시 오른쪽 클릭: 그 표시 지우기",
+            "더블클릭: 추가 · 끌기: 이동 · 빈 곳에서 끌기: 네모 안 고르기 · Ctrl+클릭: 여러 개 고르기 · Delete: 삭제 · Ctrl+C / Ctrl+V: 복사 / 주황선에 붙여넣기 · 휠: 좌우 이동 · Ctrl+휠: 확대 · Ctrl+Z: 되돌리기 · 좌우 화살표: 배치 단위만큼 이동 · 스페이스바: 미리보기 시작/정지 · 미리보기 중 눈금 클릭: 그 시간으로 이동 · 미리보기 중 M: 그 시간 표시 · 눈금의 하늘색 표시 오른쪽 클릭: 그 표시 지우기",
             EditorStyles.miniLabel);
     }
 
@@ -135,6 +135,14 @@ public partial class LevelEditorWindow : EditorWindow
             LevelPreview.MarkTimes.Clear();
             marks.Sort();
             Repaint();
+        }
+
+        // 게임 화면에서 정지 키(기본 스페이스바)를 눌렀으면 미리보기를 끈다.
+        if (LevelPreview.StopRequested)
+        {
+            LevelPreview.StopRequested = false;
+            StopPreview();
+            return;
         }
 
         if (!IsPreviewing) return;
@@ -183,7 +191,7 @@ public partial class LevelEditorWindow : EditorWindow
         {
             bool paused = EditorApplication.isPaused;
             if (GUILayout.Button(paused ? "▶ 계속" : "❚❚ 일시정지", EditorStyles.toolbarButton, GUILayout.Width(70f))) EditorApplication.isPaused = !paused;
-            if (GUILayout.Button("■ 정지", EditorStyles.toolbarButton, GUILayout.Width(50f))) EditorApplication.isPlaying = false;
+            if (GUILayout.Button(new GUIContent("■ 정지", "스페이스바로도 정지합니다."), EditorStyles.toolbarButton, GUILayout.Width(50f))) StopPreview();
             GUILayout.Label($"맞은 횟수 {LevelPreview.HitTimes.Count}", EditorStyles.miniLabel);
             return;
         }
@@ -191,15 +199,36 @@ public partial class LevelEditorWindow : EditorWindow
         // 그냥 ▶로 플레이 중일 때는 미리보기를 시작할 수 없다. (먼저 멈춰야 한다)
         using (new EditorGUI.DisabledScope(EditorApplication.isPlaying))
         {
-            var content = new GUIContent("▶ 미리보기", $"주황 커서 시간({cursorTime:0.00}초)부터 실제 게임 화면으로 봅니다. 맞아도 목숨은 줄지 않습니다.");
+            var content = new GUIContent("▶ 미리보기", $"주황 커서 시간({cursorTime:0.00}초)부터 실제 게임 화면으로 봅니다. 맞아도 목숨은 줄지 않습니다. 스페이스바로 시작하고, 다시 누르면 정지합니다.");
             if (GUILayout.Button(content, EditorStyles.toolbarButton, GUILayout.Width(80f))) StartPreview();
         }
+    }
+
+    /// <summary>미리보기를 정지한다. (일시정지가 아니라 플레이 모드를 끈다)</summary>
+    void StopPreview()
+    {
+        lastSpaceTime = EditorApplication.timeSinceStartup;
+        if (EditorApplication.isPlaying) EditorApplication.isPlaying = false;
+    }
+
+    // 스페이스바를 누르고 있을 때 반복 입력으로 정지 뒤 다시 시작되지 않게 하는 간격 (초)
+    const double SpaceRepeatGuard = 0.5;
+    double lastSpaceTime = -10.0;
+
+    /// <summary>스페이스바: 멈춰 있으면 미리보기를 시작하고, 미리보기 중이면 정지한다.</summary>
+    void TogglePreviewBySpace()
+    {
+        if (EditorApplication.timeSinceStartup - lastSpaceTime < SpaceRepeatGuard) return;
+        lastSpaceTime = EditorApplication.timeSinceStartup;
+
+        if (IsPreviewing) StopPreview();
+        else if (!EditorApplication.isPlayingOrWillChangePlaymode) StartPreview();
     }
 
     /// <summary>지금 편집 중인 레벨과 커서 시간을 요청 파일로 넘기고 플레이 모드로 들어간다.</summary>
     void StartPreview()
     {
-        if (EditorApplication.isPlaying) return;
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         if (FindAnyObjectByType<LevelPlayer>() == null)
         {
             ShowNotification(new GUIContent("씬에 Level Player가 없습니다. 게임 씬을 열어 주세요."));
@@ -279,6 +308,17 @@ public partial class LevelEditorWindow : EditorWindow
         EditorGUIUtility.labelWidth = 70f;
         Color color = EditorGUILayout.ColorField(new GUIContent("장애물 색"), ParseColor(level.obstacleColor), true, false, false, GUILayout.Width(130f));
 
+        // 끝나는 시간: 0이면 노래 끝까지, 0보다 크면 그 시간에 클리어 (튜토리얼처럼 곡 앞부분만 쓸 때)
+        EditorGUIUtility.labelWidth = 70f;
+        float endTime = EditorGUILayout.FloatField(new GUIContent("끝나는 시간",
+            "0이면 노래가 끝날 때 클리어. 0보다 크면 이 노래 시간(초)에 레벨이 끝나고 클리어가 뜹니다. 튜토리얼처럼 곡 앞부분만 쓸 때."),
+            level.endTime, GUILayout.Width(130f));
+
+        // 레벨 전체 설정: 켜면 모든 발사기가 격자가 줄어도 처음 격자(5x5) 벽 바깥에 있다.
+        bool atBase = EditorGUILayout.ToggleLeft(new GUIContent("발사기 처음 격자 자리",
+            "켜면 이 레벨의 모든 발사기(일반 포탄, 유도탄, 부메랑, 레이저)가 격자가 줄어도 처음 격자(5x5)의 벽 바깥에 있습니다. 시간은 그대로 그때의 벽에 닿는 순간입니다."),
+            level.launcherAtBase, GUILayout.Width(140f));
+
         EditorGUIUtility.labelWidth = labelWidth;
         if (EditorGUI.EndChangeCheck())
         {
@@ -288,6 +328,8 @@ public partial class LevelEditorWindow : EditorWindow
             level.bpm = Mathf.Max(1f, bpm);
             level.offset = offset;
             level.obstacleColor = "#" + ColorUtility.ToHtmlStringRGB(color).ToLowerInvariant();
+            level.launcherAtBase = atBase;
+            level.endTime = Mathf.Max(0f, endTime);
         }
 
         EditorGUILayout.EndHorizontal();
@@ -489,7 +531,7 @@ public partial class LevelEditorWindow : EditorWindow
                     // 각도 레이저는 원을 따라 돈다. 360도를 넘으면 0도부터 이어진다.
                     o.angle = NormalizeAngle(source.angle + repeatAngleStep * k);
                 }
-                else if (o.type != "wall" && o.type != "portal" && o.type != "dark")
+                else if (o.type != "wall" && o.type != "portal" && o.type != "dark" && o.type != "clear" && o.type != "text")
                 {
                     o.line += repeatLineStep * k;
                 }
@@ -516,6 +558,13 @@ public partial class LevelEditorWindow : EditorWindow
             DeleteSelection();
             e.Use();
             GUIUtility.ExitGUI();   // 장애물 수가 바뀌었으니 이번 이벤트의 나머지 그리기는 건너뛴다.
+        }
+
+        // 스페이스바: 미리보기 시작 / 정지
+        if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Space)
+        {
+            TogglePreviewBySpace();
+            e.Use();
         }
 
         // 좌우 화살표: 배치 단위만큼 시간을 옮긴다. (누르고 있으면 계속 움직인다)
@@ -647,6 +696,8 @@ public partial class LevelEditorWindow : EditorWindow
             case "wall": o.side = "right"; o.size = 5; break;
             case "portal":
             case "dark": o.side = ""; o.enabled = true; break;
+            case "clear": o.side = ""; break;
+            case "text": o.side = ""; o.text = "안내 문구"; break;
         }
         return o;
     }

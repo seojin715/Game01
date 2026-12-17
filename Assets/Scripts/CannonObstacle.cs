@@ -117,7 +117,7 @@ public class CannonObstacle : LevelObstacle
         // 포탄이 들어오는 격자 가장자리 위의 점 (지정한 줄의 한가운데)
         Vector2 edgePoint = EdgePoint(context.grid, side, data.line, data.time);
 
-        restPosition = LauncherEdgePoint(context.grid, side, data) - direction * (settings.launcherDistance * cell);
+        restPosition = LauncherEdgePoint(context, side, data) - direction * (settings.launcherDistance * cell);
         offscreenPosition = OutsideView(context.view, restPosition, EnterDirection(data, -direction), launcherWorldSize);
 
         // time에 포탄 중심이 격자 가장자리에 닿도록 쏘는 시간을 거꾸로 계산한다.

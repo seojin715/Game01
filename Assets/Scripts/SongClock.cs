@@ -63,6 +63,9 @@ public class SongClock : MonoBehaviour
     /// <summary>노래 재생 속도. 1이 원래 속도, 0.5면 절반 (pitch도 같이 낮아진다).</summary>
     public float Speed => source != null ? source.pitch : 1f;
 
+    /// <summary>일시정지 중인지. 멈춘 동안 노래와 시계가 그 자리에 서 있다가, 풀면 그 시간부터 이어 간다.</summary>
+    public bool IsPaused { get; private set; }
+
     AudioSource source;
     AudioClip clip;
     double songTime;
@@ -84,6 +87,17 @@ public class SongClock : MonoBehaviour
     public void SetSpeed(float speed)
     {
         if (source != null) source.pitch = Mathf.Max(0.01f, speed);
+    }
+
+    /// <summary>노래와 시계를 멈추거나 이어 간다. (포스터 촬영 도구가 쓴다)</summary>
+    public void SetPaused(bool paused)
+    {
+        if (paused == IsPaused) return;
+        IsPaused = paused;
+        if (source == null || leadingIn) return;   // 준비 시간에는 노래가 아직 없어서 시계만 멈추면 된다.
+
+        if (paused) source.Pause();
+        else source.UnPause();   // 멈춘 재생 위치부터 다시 튼다.
     }
 
     /// <summary>
@@ -124,12 +138,16 @@ public class SongClock : MonoBehaviour
         songTime = System.Math.Max(0.0, songTime);
         source.time = Mathf.Min((float)songTime, Mathf.Max(0f, clip.length - 0.01f));
         source.Play();
+        if (IsPaused) source.Pause();   // 멈춘 동안 시간을 옮겼으면 새 위치에서 멈춰 둔다.
     }
 
     void Update()
     {
         if (clip == null) return;
         source.volume = volume;
+
+        // 일시정지 중에는 시계가 흐르지 않는다.
+        if (IsPaused) return;
 
         // 준비 시간: 노래 없이 시계만 흐르다가 0초가 되면 노래를 튼다. (슬로우가 걸리면 시계도 느려진다)
         if (leadingIn)

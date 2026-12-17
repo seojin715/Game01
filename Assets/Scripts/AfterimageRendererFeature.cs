@@ -18,6 +18,12 @@ public class AfterimageRendererFeature : ScriptableRendererFeature
     [Tooltip("잔상을 섞는 셰이더. 비워 두면 ProjectZ/Afterimage를 찾아 쓴다.")]
     public Shader shader;
 
+    [Tooltip("켜면 지금 화면은 흐려지지 않고 선명하게 보이고, 지난 자리의 꼬리만 옅어지며 번진다. 끄면 예전처럼 두 화면을 섞는다(지금 화면도 같이 옅어짐).")]
+    public bool sharpCurrentFrame = true;
+
+    [Tooltip("선명 모드에서 꼬리가 한 프레임마다 번지는 거리 (화면 픽셀, 1080p 기준). 오래된 꼬리일수록 더 흐려진다. 0이면 번지지 않는다.")]
+    [Range(0f, 4f)] public float trailBlurPixels = 1f;
+
     Material material;
     AfterimagePass pass;
 
@@ -39,7 +45,7 @@ public class AfterimageRendererFeature : ScriptableRendererFeature
         // 잔상이 꺼져 있어도(0) 패스는 늘 건다. 섞는 비율이 0이면 지금 화면 그대로라 보이는 것은 같다.
         // 피격 때만 패스를 켜면 그 순간 화면용 텍스처를 새로 만들고 렌더링 순서를 다시 짜느라 잠깐 멈칫한다.
         float persistence = MotionAfterimage.FramePersistence;
-        pass.Setup(material, persistence);
+        pass.Setup(material, persistence, sharpCurrentFrame, ScreenInvert.IsInverted, MotionAfterimage.Frozen, trailBlurPixels);
         pass.requiresIntermediateTexture = true;   // 화면을 읽어야 하므로 중간 텍스처가 필요하다.
         renderer.EnqueuePass(pass);
     }
@@ -56,10 +62,16 @@ public class AfterimageRendererFeature : ScriptableRendererFeature
         static readonly int BlitScaleBiasId = Shader.PropertyToID("_BlitScaleBias");
         static readonly int HistoryId = Shader.PropertyToID("_AfterimageHistory");
         static readonly int AmountId = Shader.PropertyToID("_AfterimageAmount");
+        static readonly int SharpId = Shader.PropertyToID("_AfterimageSharp");
+        static readonly int InvertedId = Shader.PropertyToID("_AfterimageInverted");
+        static readonly int FreezeId = Shader.PropertyToID("_AfterimageFreeze");
+        static readonly int BlurStepId = Shader.PropertyToID("_AfterimageBlurStep");
 
         readonly MaterialPropertyBlock properties = new MaterialPropertyBlock();
         Material material;
         float persistence;
+        bool sharp, inverted, frozen;
+        float blurPixels;
         RTHandle history;        // 지난 화면 (프레임이 바뀌어도 남아 있어야 해서 직접 들고 있는다)
         bool historyValid;
 
@@ -70,12 +82,18 @@ public class AfterimageRendererFeature : ScriptableRendererFeature
             public TextureHandle source;
             public TextureHandle history;
             public float persistence;
+            public float sharp, inverted, frozen;
+            public Vector2 blurStep;
         }
 
-        public void Setup(Material material, float persistence)
+        public void Setup(Material material, float persistence, bool sharp, bool inverted, bool frozen, float blurPixels)
         {
             this.material = material;
             this.persistence = persistence;
+            this.sharp = sharp;
+            this.inverted = inverted;
+            this.frozen = frozen;
+            this.blurPixels = blurPixels;
         }
 
         public void InvalidateHistory() => historyValid = false;
@@ -120,6 +138,13 @@ public class AfterimageRendererFeature : ScriptableRendererFeature
                 data.source = source;
                 data.history = historyHandle;
                 data.persistence = persistence;
+                data.sharp = sharp ? 1f : 0f;
+                data.inverted = inverted ? 1f : 0f;
+                data.frozen = frozen ? 1f : 0f;
+
+                // 번지는 거리는 1080p 기준 픽셀이라, 화면이 크면(포스터 해상도) 그만큼 늘려 모양이 같게 한다.
+                float pixels = blurPixels * historyDesc.height / 1080f;
+                data.blurStep = new Vector2(pixels / Mathf.Max(1, historyDesc.width), pixels / Mathf.Max(1, historyDesc.height));
 
                 builder.UseTexture(source, AccessFlags.Read);
                 builder.UseTexture(historyHandle, AccessFlags.Read);
@@ -135,6 +160,10 @@ public class AfterimageRendererFeature : ScriptableRendererFeature
                     d.properties.SetTexture(HistoryId, historyTexture);
                     d.properties.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
                     d.properties.SetFloat(AmountId, d.persistence);
+                    d.properties.SetFloat(SharpId, d.sharp);
+                    d.properties.SetFloat(InvertedId, d.inverted);
+                    d.properties.SetFloat(FreezeId, d.frozen);
+                    d.properties.SetVector(BlurStepId, d.blurStep);
 
                     context.cmd.DrawProcedural(Matrix4x4.identity, d.material, 0, MeshTopology.Triangles, 3, 1, d.properties);
                 });

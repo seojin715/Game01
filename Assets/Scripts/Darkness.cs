@@ -1,13 +1,37 @@
 using System;
 using UnityEngine;
+using Random = UnityEngine.Random;
 
 /// <summary>어둠 기믹 설정. LevelPlayer 인스펙터에서 조절한다.</summary>
 [Serializable]
 public class DarkSettings
 {
-    [Tooltip("어두워지거나 다시 밝아지는 데 걸리는 시간 (노래 시간, 초)")]
+    [Tooltip("다시 밝아지는 데 걸리는 시간 (노래 시간, 초). Flicker Count가 0이면 어두워질 때도 이 시간을 쓴다.")]
     [Min(0.01f)] public float transitionTime = 0.6f;
 
+    [Header("꺼질 때 깜빡임 (네온 불빛처럼)")]
+    [Tooltip("완전히 꺼지기 전에 다시 켜지는 횟수 (Flicker Time 동안). 레벨에서 시간을 다르게 정하면 같은 빠르기로 깜빡이도록 횟수도 그만큼 늘거나 준다. 0이면 깜빡이지 않고 부드럽게 어두워진다.")]
+    [Range(0, 12)] public int flickerCount = 4;
+
+    [Tooltip("깜빡이기 시작해서 완전히 꺼지기까지 걸리는 시간 (노래 시간, 초). 레벨 데이터에 flickerTime이 있으면 그 값을 쓴다.")]
+    [Min(0.05f)] public float flickerTime = 0.7f;
+
+    [Tooltip("마지막으로 켜질 때의 밝기. 처음에는 거의 원래 밝기로 켜지고, 갈수록 이 밝기까지 약해진다.")]
+    [Range(0f, 1f)] public float flickerEndBrightness = 0.6f;
+
+    [Tooltip("깜빡일 때마다 완전히 꺼져 있는 최소 시간 (초). 길수록 확 꺼졌다 켜지는 느낌이 난다. 너무 짧으면 꺼진 것이 눈에 잘 안 보인다.")]
+    [Range(0.01f, 0.3f)] public float flickerMinOffTime = 0.06f;
+
+    [Tooltip("깜빡일 때마다 켜져 있는 최소 시간 (초). 너무 짧으면 켜진 것이 눈에 잘 안 보인다.")]
+    [Range(0.01f, 0.3f)] public float flickerMinOnTime = 0.04f;
+
+    [Tooltip("깜빡이는 간격과 밝기가 들쭉날쭉한 정도. 0이면 일정하게 깜빡이고, 1이면 네온이 꺼지듯 제멋대로 깜빡인다. 모양은 플레이할 때마다 새로 정해진다.")]
+    [Range(0f, 1f)] public float flickerRandomness = 1f;
+
+    [Tooltip("켜져 있는 동안 밝기가 지직거리며 흔들리는 정도. 0이면 흔들리지 않는다.")]
+    [Range(0f, 1f)] public float flickerBuzz = 0.15f;
+
+    [Header("빛")]
     [Tooltip("어두울 때 포탄과 발사기의 밝기. 1보다 크면 Bloom으로 빛난다.")]
     [Range(1f, 6f)] public float glowIntensity = 2.5f;
 
@@ -16,6 +40,129 @@ public class DarkSettings
 
     [Tooltip("하트가 주변 격자 선을 비추는 거리 (칸 대비, 하트 가운데에서부터)")]
     [Range(0f, 4f)] public float heartLightRadius = 1.2f;
+
+    /// <summary>
+    /// duration초 동안 깜빡이다 꺼지는 모양을 무작위로 하나 만든다.
+    ///
+    /// 네온이 꺼질 때처럼 세 가지를 섞는다: 파르르 짧게 깜빡임, 되살아나서 잠깐 버팀, 한동안 꺼져 있다가 살짝 켜짐.
+    /// 처음에는 버티는 일이 많고, 갈수록 꺼져 있는 일이 많고 밝기도 약해진다. 마지막에는 길게 꺼졌다가 희미하게 한 번 켜지고 끝난다.
+    /// </summary>
+    public NeonFlicker CreateFlicker(float duration)
+    {
+        // 시간이 길어져도 느리게 껌뻑이지 않고 같은 빠르기로 깜빡이도록 횟수를 시간에 맞춘다.
+        int count = Mathf.Max(1, Mathf.RoundToInt(flickerCount * duration / flickerTime));
+        var flickers = new System.Collections.Generic.List<(float off, float on, float brightness)>();
+        float total = 0f;
+
+        for (int i = 0; i < count; i++)
+        {
+            float progress = count > 1 ? (float)i / (count - 1) : 1f;
+            float strength = Mathf.Lerp(1f, flickerEndBrightness, progress * progress);
+
+            float off, on, brightness;   // 꺼진 길이, 켜진 길이 (서로의 비율), 켜졌을 때 밝기
+            float roll = Random.value;
+            if (i == count - 1)
+            {
+                off = Random.Range(1.2f, 2.2f);
+                on = Random.Range(0.25f, 0.5f);
+                brightness = strength * Random.Range(0.7f, 1f);
+            }
+            else if (roll < Mathf.Lerp(0.4f, 0.1f, progress))
+            {
+                off = Random.Range(0.2f, 0.5f);   // 되살아나서 잠깐 버틴다.
+                on = Random.Range(1.2f, 2.8f);
+                brightness = strength * Random.Range(0.9f, 1f);
+            }
+            else if (roll > Mathf.Lerp(0.95f, 0.7f, progress))
+            {
+                off = Random.Range(0.9f, 1.8f);   // 한동안 꺼져 있다가 살짝 켜진다.
+                on = Random.Range(0.25f, 0.5f);
+                brightness = strength * Random.Range(0.75f, 1f);
+            }
+            else
+            {
+                off = Random.Range(0.15f, 0.45f);   // 파르르 짧게 깜빡인다.
+                on = Random.Range(0.25f, 0.6f);
+                brightness = strength * Random.Range(0.75f, 1f);
+            }
+
+            off = Mathf.Lerp(0.5f, off, flickerRandomness);
+            on = Mathf.Lerp(0.5f, on, flickerRandomness);
+            flickers.Add((off, on, Mathf.Lerp(strength, brightness, flickerRandomness)));
+            total += off + on;
+        }
+
+        // 꺼질 때와 켜질 때의 최소 시간을 먼저 떼어 주고, 남은 시간을 위에서 정한 비율로 나눈다.
+        // 최소 시간이 전체의 3/4을 넘으면 함께 줄여서, 들쭉날쭉해질 여유를 남긴다.
+        float fit = Mathf.Min(1f, duration * 0.75f / (count * (flickerMinOffTime + flickerMinOnTime)));
+        float minOff = flickerMinOffTime * fit;
+        float minOn = flickerMinOnTime * fit;
+        float perLength = (duration - (minOff + minOn) * count) / total;
+
+        var pattern = new NeonFlicker(duration, flickerBuzz);
+        foreach (var (off, on, brightness) in flickers)
+        {
+            pattern.Add(minOff + off * perLength, 1f);   // 늘 완전히 꺼진다.
+            pattern.Add(minOn + on * perLength, 1f - brightness);
+        }
+        return pattern;
+    }
+}
+
+/// <summary>
+/// 네온 불빛이 깜빡이다 꺼지는 모양 하나. (DarkSettings.CreateFlicker가 만든다)
+/// 만들 때 한 번만 무작위로 정해 두고, 그 뒤로는 노래 시간만으로 밝기를 계산한다. 그래서 슬로우가 걸려도 어긋나지 않는다.
+/// </summary>
+public class NeonFlicker
+{
+    const float FadeOut = 0.006f;   // 꺼질 때 빛이 남는 시간 (초). 길면 다 꺼지기 전에 다시 켜져서 덜 꺼진 것처럼 보인다.
+    const float FadeIn = 0.004f;
+    const float BuzzRate = 30f;     // 켜져 있는 동안 지직거리는 빠르기
+
+    readonly System.Collections.Generic.List<(float length, float darkness)> steps
+        = new System.Collections.Generic.List<(float, float)>();
+    readonly float duration;
+    readonly float buzz;
+    readonly float seed = Random.value * 100f;
+
+    public NeonFlicker(float duration, float buzz)
+    {
+        this.duration = duration;
+        this.buzz = buzz;
+    }
+
+    /// <summary>구간 하나를 뒤에 붙인다. (length초 동안 darkness만큼 어둡다)</summary>
+    public void Add(float length, float darkness) => steps.Add((length, darkness));
+
+    /// <summary>깜빡이기 시작한 뒤 elapsed초가 지났을 때 어두운 정도 (0~1)</summary>
+    public float DarknessAt(float elapsed)
+    {
+        if (elapsed < 0f) return 0f;
+
+        float from = 0f;        // 바로 앞 구간의 어두운 정도
+        float to = 1f;          // 다 지나면 꺼진 채로 끝난다.
+        float start = duration;
+        float passed = 0f;
+        foreach (var (length, darkness) in steps)
+        {
+            float stepStart = passed;
+            passed += length;
+            if (elapsed < passed)
+            {
+                to = darkness;
+                start = stepStart;
+                break;
+            }
+            from = darkness;
+        }
+
+        // 켜져 있는 동안 밝기가 조금씩 흔들린다. (지직거림)
+        to += (1f - to) * buzz * Mathf.PerlinNoise(elapsed * BuzzRate, seed);
+
+        // 꺼질 때는 빛이 아주 잠깐 남고, 켜질 때는 거의 바로 켜진다.
+        float fade = 1f - Mathf.Exp(-(elapsed - start) / (to > from ? FadeOut : FadeIn));
+        return Mathf.Clamp01(Mathf.Lerp(from, to, fade));
+    }
 }
 
 /// <summary>

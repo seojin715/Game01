@@ -195,7 +195,7 @@ public class HomingObstacle : LevelObstacle
         launcherWorldSize = settings.launcherSize * cell;
         missileWorldSize = settings.missileSize * cell;
 
-        restPosition = LauncherEdgePoint(context.grid, side, data) - inward * (settings.launcherDistance * cell);
+        restPosition = LauncherEdgePoint(context, side, data) - inward * (settings.launcherDistance * cell);
         offscreenPosition = OutsideView(context.view, restPosition, EnterDirection(data, -inward), launcherWorldSize);
 
         float startSpeedCells = data.speed > 0f ? data.speed : settings.startSpeed;

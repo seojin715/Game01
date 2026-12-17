@@ -42,6 +42,9 @@ public static class LevelPreview
     /// <summary>미리보기 중 표시 키를 누른 노래 시간들. 레벨 에디터 창이 가져가서 타임라인에 남기고 비운다.</summary>
     public static readonly List<float> MarkTimes = new List<float>();
 
+    /// <summary>미리보기 중 게임 화면에서 정지 키를 눌렀는지. 레벨 에디터 창이 보고 플레이 모드를 끈다.</summary>
+    public static bool StopRequested;
+
     /// <summary>미리보기 중 에디터가 고친 레벨. LevelPlayer가 읽고 비운다.</summary>
     public static string PendingLevelJson;
 
@@ -90,6 +93,7 @@ public static class LevelPreview
         speed = 1f;
         PendingLevelJson = null;
         PendingSeek = null;
+        StopRequested = false;
         HitTimes.Clear();
         MarkTimes.Clear();
         lastHit = float.NegativeInfinity;

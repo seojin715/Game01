@@ -84,10 +84,15 @@ public class PlayerMover : MonoBehaviour
         MoveTowardCell();
     }
 
+    /// <summary>켜면 키를 받지 않는다. 미끄러지던 움직임은 끝까지 이어진다.</summary>
+    [System.NonSerialized] public bool InputLocked;
+
     /// <summary>WASD와 방향키를 읽어 목표 칸을 한 칸 옮긴다.</summary>
     void ReadInput()
     {
         if (Countdown.IsActive) return;   // 노래 시작 전 3, 2, 1을 세는 동안은 움직이지 못한다.
+        if (Time.timeScale <= 0f) return;  // 게임이 멈춰 있는 동안(일시정지, 포스터 촬영)은 키를 받지 않는다.
+        if (InputLocked) return;           // 게임오버나 클리어 뒤에는 움직이지 못한다. (GameScreens가 잠근다)
 
         var keyboard = Keyboard.current;
         if (keyboard == null) return;

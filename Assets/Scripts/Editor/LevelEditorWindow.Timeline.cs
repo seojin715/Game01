@@ -35,6 +35,8 @@ public partial class LevelEditorWindow
         ("wall", "벽 이동", new Color(0.80f, 0.80f, 0.80f)),
         ("portal", "텔레포트", new Color(0.55f, 0.75f, 1.00f)),
         ("dark", "어둠", new Color(0.62f, 0.58f, 0.78f)),
+        ("clear", "모두 지우기", new Color(0.95f, 0.95f, 0.95f)),
+        ("text", "안내 문구", new Color(0.98f, 0.92f, 0.55f)),
     };
 
     static readonly Color BackgroundColor = new Color(0.13f, 0.13f, 0.13f);
@@ -535,6 +537,9 @@ public partial class LevelEditorWindow
     /// <summary>타임라인 칸에 적을 짧은 글자</summary>
     static string MarkerLabel(ObstacleData o)
     {
+        // 홀수/짝수 칸 모두에 나오는 바닥 포탄
+        if (o.type == "floor" && o.FloorPattern != "") return o.FloorPattern == "odd" ? "홀칸" : "짝칸";
+
         // 자리를 나타날 때 정하는 장애물: ?는 무작위, P는 하트 줄. 뒤에 어느 쪽에서 오는지.
         if (!string.IsNullOrEmpty(o.target))
         {
@@ -559,6 +564,11 @@ public partial class LevelEditorWindow
             case "portal":
             case "dark":
                 return o.enabled ? "켬" : "끔";
+            case "clear":
+                return "지움";
+            case "text":
+                string first = (o.text ?? "").Replace("\n", " ");
+                return first.Length > 6 ? first.Substring(0, 6) + "…" : first;
             default:
                 return SideLetter(o.side) + o.line;
         }

@@ -149,7 +149,7 @@ public class BoomerangObstacle : LevelObstacle
         launcherRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(inward.y, inward.x) * Mathf.Rad2Deg);
 
         edgePoint = EdgePoint(context.grid, side, data.line, data.time);
-        restPosition = LauncherEdgePoint(context.grid, side, data) - inward * (settings.launcherDistance * cell);
+        restPosition = LauncherEdgePoint(context, side, data) - inward * (settings.launcherDistance * cell);
         float toEdge = Vector2.Distance(restPosition, edgePoint);        // 발사기에서 격자 가장자리까지
         offscreenPosition = OutsideView(context.view, restPosition, EnterDirection(data, -inward), launcherWorldSize);
 

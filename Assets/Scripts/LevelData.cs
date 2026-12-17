@@ -31,6 +31,12 @@ public class LevelData
     [Tooltip("장애물 색. #rrggbb 형식. 하트와 겹치지 않게 빨강 계열은 피한다.")]
     public string obstacleColor = "#ffffff";
 
+    [Tooltip("켜면 이 레벨의 모든 발사기(일반 포탄, 유도탄, 부메랑, 레이저)가 격자가 줄어도 처음 격자(5x5) 벽 바깥에 있다. 장애물마다 켠 launcherAtBase와 같다.")]
+    public bool launcherAtBase;
+
+    [Tooltip("0보다 크면 노래 끝이 아니라 이 노래 시간(초)에 레벨이 끝나고 클리어가 뜬다. 튜토리얼처럼 곡 앞부분만 쓸 때. (선택)")]
+    public float endTime;
+
     public ObstacleData[] obstacles = new ObstacleData[0];
 
     /// <summary>JSON 글자를 읽어 레벨로 만든다. 실패하면 null과 이유를 돌려준다.</summary>
@@ -98,7 +104,9 @@ public class LevelData
 /// portal (텔레포트):  enabled                           (켜면 상하좌우 끝 칸에서 반대편 벽으로 넘어갈 수 있다)
 /// burst  (분열탄):    cell, side, speed                 (side 쪽 화면 밖에서 cell까지 날아와, time에 네 조각으로 갈라져 상하좌우로 날아간다)
 /// block  (직사각형): side, line, speed, length, thickness (발사기 없이 화면 밖에서 줄을 따라 날아와 하트를 밀어낸다)
-/// dark   (어둠):      enabled                           (켜면 어두워져서 포탄·발사기·하트 주변의 격자 선만 보인다)
+/// dark   (어둠):      enabled, flickerTime              (켜면 어두워져서 포탄·발사기·하트 주변의 격자 선만 보인다)
+/// clear  (모두 지우기): 공통 필드만                      (time에 나와 있는 장애물·발사기·경고를 한꺼번에 없앤다)
+/// text   (안내 문구): text, holdTime                     (time부터 holdTime초 동안 화면 아래에 글자를 보여 준다. 튜토리얼용)
 ///
 /// 선택 (발사기·가시·바닥 포탄):
 /// target    random이면 무작위 자리, player면 하트가 있는 줄(바닥 포탄은 칸). 나타나는 순간 정한다.
@@ -107,8 +115,11 @@ public class LevelData
 [Serializable]
 public class ObstacleData
 {
-    [Tooltip("cannon, laser, floor, homing, spike, boomerang, burst, block, wall, portal, dark")]
+    [Tooltip("cannon, laser, floor, homing, spike, boomerang, burst, block, wall, portal, dark, clear, text")]
     public string type;
+
+    [Tooltip("안내 문구(text)에 보여 줄 글자. 여러 줄로 써도 된다.")]
+    public string text;
 
     [Tooltip("위험이 실제로 닿는 순간의 노래 위치 (초)")]
     public float time;
@@ -155,7 +166,7 @@ public class ObstacleData
     [Tooltip("직사각형 포탄의 길이 (칸, 날아가는 방향). 0이거나 적지 않으면 기본값")]
     public float length;
 
-    [Tooltip("직사각형 포탄의 두께 (칸, 날아가는 방향과 수직). 0이거나 적지 않으면 기본값")]
+    [Tooltip("직사각형 포탄과 레이저의 두께 (칸, 날아가는 방향과 수직). 레이저는 줄 가운데를 중심으로 퍼진다. 0이거나 적지 않으면 기본값")]
     public float thickness;
 
     [Tooltip("바닥 포탄 칸 [x, y]. (0, 0)이 왼쪽 아래")]
@@ -163,6 +174,10 @@ public class ObstacleData
 
     [Tooltip("바닥 포탄이 칸을 막고 있는 시간 (초)")]
     public float blockTime;
+
+    [Tooltip("바닥 포탄을 체스판 무늬로 한꺼번에: odd(칸 [x, y]에서 x+y가 홀수인 칸 모두), even(x+y가 짝수인 칸 모두). "
+           + "그 시간의 격자에 있는 칸 모두에서 튀어나온다. 적지 않으면 cell 한 칸 (이때 cell, target은 쓰지 않음)")]
+    public string pattern;
 
     [Tooltip("부메랑 사거리: 격자 안으로 들어가 되돌아오는 지점 (칸 수). 3이면 3번째 칸 가운데에서 돌아온다. 격자보다 길면 끝 칸까지만 간다. 0이거나 적지 않으면 기본값")]
     public float range;
@@ -187,6 +202,9 @@ public class ObstacleData
 
     [Tooltip("텔레포트나 어둠을 켤지 끌지. 적지 않으면 켠다.")]
     public bool enabled = true;
+
+    [Tooltip("어둠을 켤 때 불빛이 깜빡이기 시작해서 완전히 꺼지기까지 걸리는 시간 (초). 0이거나 적지 않으면 기본값")]
+    public float flickerTime;
 
     [Tooltip("위치를 나타날 때 정한다: random(무작위), player(하트가 있는 줄/칸). 적지 않으면 side, line, cell 그대로. "
            + "이때 side는 left/right/top/bottom 말고 row(왼쪽·오른쪽 중), col(위·아래 중), any(네 쪽 중)도 쓸 수 있다.")]
@@ -214,6 +232,16 @@ public class ObstacleData
     public string enterFrom;
 
     /// <summary>각도로 쏘는 레이저인지 (axis: angle)</summary>
+    /// <summary>바닥 포탄을 홀수 칸(odd) 또는 짝수 칸(even) 모두에 내는지. 아니면 ""</summary>
+    public string FloorPattern
+    {
+        get
+        {
+            string p = pattern == null ? "" : pattern.Trim().ToLowerInvariant();
+            return p == "odd" || p == "even" ? p : "";
+        }
+    }
+
     public bool IsAngledLaser => type != null && type.Trim().ToLowerInvariant() == "laser"
         && axis != null && axis.Trim().ToLowerInvariant() == "angle";
 
@@ -255,6 +283,8 @@ public class ObstacleData
                 return $"wall time={time:0.###} side={side} size={size}";
             case "portal": return $"portal time={time:0.###} enabled={enabled}";
             case "dark": return $"dark time={time:0.###} enabled={enabled}";
+            case "clear": return $"clear time={time:0.###}";
+            case "text": return $"text time={time:0.###} \"{text}\"";
             default: return $"{type} time={time:0.###} side={side} line={line}";
         }
     }

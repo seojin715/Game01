@@ -154,6 +154,12 @@ MonoBehaviour:
   sortingOrder: -10
   warningAlpha: 0.25
   warningSortingOrder: -12
+  glowMovingWalls: 1
+  movingWallColor: {r: 1, g: 1, b: 1, a: 1}
+  movingWallThickness: 2.5
+  movingWallIntensity: 2.5
+  movingWallFadeIn: 0.08
+  movingWallFadeOut: 0.3
   portalWallColor: {r: 0, g: 1, b: 1, a: 1}
   portalWallThickness: 2
   portalWallIntensity: 1.5
@@ -531,6 +537,40 @@ MonoBehaviour:
     - serializedVersion: 3
       time: 1
       value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  stopDuration: 1.5
+  stopOverTime:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.15
+      value: 0.7
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 1
+      value: 1
       inSlope: 0
       outSlope: 0
       tangentMode: 0
@@ -987,7 +1027,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HealthDisplay
   sprite: {fileID: 21300000, guid: 310de81df4f3ce041bfb29cfa4e39abe, type: 3}
-  iconCount: 5
+  iconCount: 20
   iconSize: 0.25
   spacing: 0.4
   margin: {x: 0.25, y: 0.25}
@@ -1007,7 +1047,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 791f23a62f6505c4fbf06dc8ea0d209b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerHealth
-  maxLives: 5
+  maxLives: 20
   invincibleTime: 1.5
   invertScreenWhileInvincible: 1
   invertedWarningBoost: 2
@@ -1089,10 +1129,12 @@ MonoBehaviour:
     thickness: 1
     hitScale: 0.8
     warnAlpha: 0.3
+    defaultWarnLength: 0
     launcherLength: 0.7
     launcherThickness: 0.06
     launcherDistance: 0.5
     closedGap: 0.06
+    angleRadius: 4
     enterTime: 0.35
     enterCurve: 1.5
     openTime: 0.6
@@ -1112,6 +1154,10 @@ MonoBehaviour:
     fireSound: {fileID: 8300000, guid: c41e9ae8b251b6640a05323bcf030f1d, type: 3}
     fireVolume: 0.3
     fireSoundOffset: -0.25
+    thickFireSound: {fileID: 8300000, guid: e2778239410d5364fb1fbbc958e24d3f, type: 3}
+    thickSoundAbove: 1
+    thickFireVolume: 0.7
+    thickFireSoundOffset: -0.1
     shakeOnActivate: 1
     shakeAmount: 0.1
     shakeDuration: 0.15
@@ -1122,7 +1168,7 @@ MonoBehaviour:
     coreSortingOrder: 7
     launcherSortingOrder: 6
   floor:
-    defaultWarnTime: 0.9
+    defaultWarnTime: 0.5
     defaultBlockTime: 2
     blockSize: 0.8
     hitScale: 0.8
@@ -1131,10 +1177,12 @@ MonoBehaviour:
     appearTime: 0.1
     riseTime: 0.12
     riseOvershoot: 0.1
-    blinkTime: 0.45
+    blinkTime: 0
     blinkRate: 8
-    blinkAlpha: 0.3
+    blinkAlpha: 0.15
+    blinkBrightAlpha: 0.5
     fadeOutTime: 0.15
+    endScale: 0.5
     sound:
       clip: {fileID: 8300000, guid: b25ff7fc0e7484046b2f6ae13207b0ed, type: 3}
       volume: 3
@@ -1220,7 +1268,7 @@ MonoBehaviour:
     showRange: 1
     ribbonWidth: 0.5
     notchDepth: 0.5
-    ribbonAlpha: 0.2
+    ribbonAlpha: 0
     ribbonFadeTime: 0.15
     ribbonLeadTime: 0.5
     ribbonAppearTime: 0.3
@@ -1310,10 +1358,23 @@ MonoBehaviour:
     glowSortingOrder: 14
   dark:
     transitionTime: 0.6
+    flickerCount: 5
+    flickerTime: 0.7
+    flickerEndBrightness: 0.35
+    flickerMinOffTime: 0.06
+    flickerMinOnTime: 0.04
+    flickerRandomness: 1
+    flickerBuzz: 0.35
     glowIntensity: 1.25
     lightRadius: 0.8
     heartLightRadius: 1.2
+  clear:
+    sound:
+      clip: {fileID: 0}
+      volume: 0.15
+      offset: 0
   previewMarkKey: 27
+  previewStopKey: 1
 --- !u!4 &1382237586
 Transform:
   m_ObjectHideFlags: 0
@@ -1324,6 +1385,149 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: -0.00287, y: -0.02667, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1611334332
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1611334334}
+  - component: {fileID: 1611334333}
+  m_Layer: 0
+  m_Name: Screens
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1611334333
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1611334332}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7c1084355caafce4785d465c27c899bd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameScreens
+  levels:
+  - {fileID: 4900000, guid: 9ae7ead235a2577419a81fb7e5f15fba, type: 3}
+  - {fileID: 4900000, guid: 98d0426a708a3e249bcd96c002cea71a, type: 3}
+  font: {fileID: 12800000, guid: 3fbe3f6a4aeff86449595a3772dfa886, type: 3}
+  gameTitle: GRID
+  color: {r: 1, g: 1, b: 1, a: 1}
+  titleSize: 160
+  headingSize: 96
+  itemSize: 44
+  hintSize: 26
+  detailSize: 34
+  countSize: 220
+  itemWidth: 560
+  itemSpacing: 1.9
+  hintAlpha: 0.5
+  namePlaceholder: "\uD559\uBC88 \uC774\uB984"
+  maxNameLength: 20
+  nameBoxWidth: 760
+  recordRows: 10
+  menuVideo: {fileID: 32900000, guid: e0023d72dc625644c84358bcce0ad51f, type: 3}
+  videoHeight: 480
+  videoCropWidth: 0.73
+  videoCropHeight: 0.87
+  videoBorder: 2
+  videoLoopFade: 0
+  tutorialLevel: {fileID: 4900000, guid: 9120e54ea7f4cc84d96f5766d707e1d3, type: 3}
+  captionSize: 40
+  captionY: -455
+  captionTime: 3
+  captionFade: 0.3
+  overlayAlpha: 0.75
+  pauseKey: 60
+  fadeTime: 0.25
+  resumeCount: 3
+  resumeStepTime: 0.6
+  clearDelay: 1
+  gameOverDelay: 0.3
+  levelPlayer: {fileID: 0}
+  clock: {fileID: 0}
+  countdown: {fileID: 0}
+  slowMotion: {fileID: 0}
+  health: {fileID: 0}
+  mover: {fileID: 0}
+--- !u!4 &1611334334
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1611334332}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1745729696
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1745729698}
+  - component: {fileID: 1745729697}
+  m_Layer: 0
+  m_Name: Poster Capture
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!114 &1745729697
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1745729696}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c0b25b058c20bed4c98753d07fd76515, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PosterCapture
+  afterimageOnStart: 1
+  afterimageStrength: 0.499
+  glowOnStart: 1
+  obstacleGlow: 1.5
+  gridGlow: 1.25
+  afterimageKey: 16
+  freezeKey: 20
+  captureKey: 30
+  glowKey: 21
+  clock: {fileID: 0}
+  folder: PosterShots
+  filePrefix: poster
+--- !u!4 &1745729698
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1745729696}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1340,3 +1544,5 @@ SceneRoots:
   - {fileID: 854805375}
   - {fileID: 1382237586}
   - {fileID: 865629223}
+  - {fileID: 1745729698}
+  - {fileID: 1611334334}

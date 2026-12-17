@@ -60,6 +60,11 @@ public class PlayerHealth : MonoBehaviour
 
     public Key testKey = Key.H;
 
+    /// <summary>
+    /// 연습(튜토리얼): 맞으면 소리, 슬로우, 무적, 화면 반전은 그대로 나오지만 목숨은 줄지 않는다. (GameScreens가 켠다)
+    /// </summary>
+    [NonSerialized] public bool practice;
+
     /// <summary>남은 목숨</summary>
     public int Lives { get; private set; }
 
@@ -117,8 +122,12 @@ public class PlayerHealth : MonoBehaviour
     {
         if (IsDead || IsInvincible) return false;
 
-        Lives--;
-        if (display != null) display.SetLives(Lives);
+        // 연습이면 목숨은 그대로 두고, 맞는 느낌(소리, 슬로우, 반전)만 보여 준다.
+        if (!practice)
+        {
+            Lives--;
+            if (display != null) display.SetLives(Lives);
+        }
 
         PlayHitSound();
 

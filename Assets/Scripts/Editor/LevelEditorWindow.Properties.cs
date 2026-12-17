@@ -38,9 +38,11 @@ public partial class LevelEditorWindow
         public BoomerangSettings boomerang;
         public BurstSettings burst;
         public BlockSettings block;
+        public DarkSettings dark;
         public float wallWarnTime, wallMoveTime;
         public int columns, rows, maxColumns, maxRows;
         public float leadIn;   // 노래 시작 전 준비 시간 (SongClock)
+        public float captionTime;   // 안내 문구를 보여 주는 기본 시간 (GameScreens)
     }
 
     enum PickMode { SideLine, Laser, Cell, Preview }
@@ -80,10 +82,12 @@ public partial class LevelEditorWindow
         var player = FindAnyObjectByType<LevelPlayer>();
         var grid = FindAnyObjectByType<GameGrid>();
         var clock = FindAnyObjectByType<SongClock>();
+        var screens = FindAnyObjectByType<GameScreens>();
         sceneClock = clock;
         defaults = new Defaults
         {
             leadIn = clock != null ? clock.leadIn : 2f,
+            captionTime = screens != null ? screens.captionTime : 3f,
             cannon = player != null ? player.cannon : new CannonSettings(),
             laser = player != null ? player.laser : new LaserSettings(),
             floor = player != null ? player.floor : new FloorSettings(),
@@ -92,6 +96,7 @@ public partial class LevelEditorWindow
             boomerang = player != null ? player.boomerang : new BoomerangSettings(),
             burst = player != null ? player.burst : new BurstSettings(),
             block = player != null ? player.block : new BlockSettings(),
+            dark = player != null ? player.dark : new DarkSettings(),
             wallWarnTime = grid != null ? grid.defaultWallWarnTime : 1f,
             wallMoveTime = grid != null ? grid.wallMoveTime : 0.5f,
             columns = grid != null ? grid.columns : 5,
@@ -181,6 +186,12 @@ public partial class LevelEditorWindow
         {
             case "portal":
             case "dark":
+            case "clear":
+            case "text":
+                return true;
+
+            // 홀수/짝수 칸 모두에 나오는 바닥 포탄은 그때 있는 칸 모두에 나온다.
+            case "floor" when o.FloorPattern != "":
                 return true;
 
             // 자리를 나타날 때 정하는 장애물은 그때 있는 줄·칸에서 고르므로 늘 나온다.
@@ -252,6 +263,7 @@ public partial class LevelEditorWindow
     {
         EditorGUILayout.LabelField($"{selection.Count}개 고름", EditorStyles.boldLabel);
         EditorGUILayout.HelpBox("끌면 함께 옮겨집니다. Ctrl+C로 복사하고, 주황 커서를 옮긴 뒤 Ctrl+V로 같은 간격 그대로 붙여 넣을 수 있습니다.", MessageType.Info);
+        DrawCommonFields();
         DrawRepeatSection();
         DrawGroupButtons();
 
@@ -263,6 +275,98 @@ public partial class LevelEditorWindow
             GUIUtility.ExitGUI();
         }
         EditorGUILayout.EndHorizontal();
+    }
+
+    // 여러 개를 함께 고칠 때 바꾸지 않는 필드 (시간은 하나씩 정하고, 묶음은 묶기 버튼으로 정한다)
+    static readonly HashSet<string> SharedEditSkip = new HashSet<string> { "time", "group" };
+
+    // 값이 서로 다른 칸을 알려 줄 때 쓰는 이름
+    static readonly Dictionary<string, string> FieldNames = new Dictionary<string, string>
+    {
+        { "side", "쪽" }, { "line", "줄" }, { "speed", "속도" }, { "axis", "레이저 방향" }, { "cell", "칸" },
+        { "warnTime", "경고 시간" }, { "holdTime", "유지 시간" }, { "blockTime", "막는 시간" }, { "range", "사거리" },
+        { "size", "벽 칸 수" }, { "moveTime", "이동 시간" }, { "enabled", "켜기/끄기" }, { "target", "위치 정하기" },
+        { "enterFrom", "발사기 날아오는 쪽" }, { "enterTime", "발사기 날아오는 시간" }, { "leaveTime", "발사기 사라지는 시간" },
+        { "length", "길이" }, { "thickness", "두께" }, { "chargeTime", "차지 시간" }, { "warnLength", "경고 길이" },
+        { "angle", "각도" }, { "tilt", "기울기" }, { "straight", "유도" }, { "aimLine", "발사 방향 선" },
+        { "returns", "되돌아가기" }, { "flickerTime", "깜빡이는 시간" }, { "fixLine", "줄 직접 정하기" },
+        { "allowOverlap", "발사기 겹쳐도 됨" }, { "pattern", "나오는 칸" }, { "launcherAtBase", "발사기 처음 격자 자리" },
+        { "moveLeft", "왼쪽 벽" }, { "moveRight", "오른쪽 벽" }, { "moveTop", "위쪽 벽" }, { "moveBottom", "아래쪽 벽" },
+    };
+
+    /// <summary>
+    /// 같은 종류를 여러 개 골랐을 때, 첫 번째 것의 값으로 설정 칸을 보여 주고 고친 칸만 고른 것 모두에 똑같이 넣는다.
+    /// 고치지 않은 칸은 저마다의 값 그대로 둔다. (시간과 묶음은 함께 고치지 않는다)
+    /// </summary>
+    void DrawCommonFields()
+    {
+        var picked = selection.Where(i => i >= 0 && i < obstacles.Count).Select(i => obstacles[i]).ToList();
+        if (picked.Count < 2) return;
+
+        GUILayout.Space(6f);
+        if (picked.Any(o => o.type != picked[0].type))
+        {
+            EditorGUILayout.HelpBox("종류가 다른 장애물이 섞여 있어서 설정을 함께 고칠 수 없습니다. 같은 종류만 고르면 공통 설정을 한 번에 고칠 수 있습니다.", MessageType.None);
+            return;
+        }
+
+        EditorGUILayout.LabelField($"{RowLabel(picked[0].type)} {picked.Count}개 함께 고치기", EditorStyles.boldLabel);
+
+        // 고른 것끼리 값이 다른 칸을 알려 준다. (보이는 값은 첫 번째 것)
+        var mixed = ObstacleFields()
+            .Where(f => !SharedEditSkip.Contains(f.Name) && picked.Any(o => !SameValue(f.GetValue(o), f.GetValue(picked[0]))))
+            .Select(f => FieldNames.TryGetValue(f.Name, out string name) ? name : f.Name)
+            .ToList();
+        EditorGUILayout.HelpBox(mixed.Count == 0
+                ? "고친 칸은 고른 것 모두에 똑같이 들어갑니다."
+                : $"값이 서로 다른 칸: {string.Join(", ", mixed)}\n보이는 값은 첫 번째 것입니다. 고친 칸만 모두에 똑같이 들어가고, 고치지 않은 칸은 저마다의 값 그대로입니다.",
+            MessageType.None);
+
+        // 첫 번째 것의 복사본으로 칸을 그리고, 그리는 동안 바뀐 필드만 골라 모두에 넣는다.
+        // (칸에 따라 그리기를 중간에 끝내는 경우도 있어서 finally에서 넣는다)
+        var proxy = Clone(picked[0]);
+        var before = Clone(proxy);
+        try
+        {
+            DrawObstacleFields(proxy);
+        }
+        finally
+        {
+            ApplyChangedFields(before, proxy, picked);
+        }
+    }
+
+    /// <summary>before와 after에서 달라진 필드만 targets 모두에 똑같이 넣는다.</summary>
+    static void ApplyChangedFields(ObstacleData before, ObstacleData after, List<ObstacleData> targets)
+    {
+        foreach (var field in ObstacleFields())
+        {
+            if (SharedEditSkip.Contains(field.Name)) continue;
+            object value = field.GetValue(after);
+            if (SameValue(field.GetValue(before), value)) continue;
+
+            foreach (var target in targets)
+            {
+                field.SetValue(target, value is int[] cells ? (int[])cells.Clone() : value);   // 칸 배열은 따로 복사한다.
+            }
+        }
+    }
+
+    static IEnumerable<System.Reflection.FieldInfo> ObstacleFields() =>
+        typeof(ObstacleData).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+
+    static bool SameValue(object a, object b)
+    {
+        if (a is int[] x && b is int[] y) return x.SequenceEqual(y);
+        if (a is string sa && b is string sb) return sa == sb;
+        if (a == null || b == null) return (a == null || a as string == "") && (b == null || b as string == "");
+        return a.Equals(b);
+    }
+
+    static string RowLabel(string type)
+    {
+        foreach (var row in Rows) if (row.type == type) return row.label;
+        return type;
     }
 
     void DrawObstacle(int index)
@@ -286,6 +390,24 @@ public partial class LevelEditorWindow
         if (o.group != 0) DrawGroupButtons();
         GUILayout.Space(6f);
 
+        DrawObstacleFields(o);
+
+        DrawRepeatSection();
+
+        GUILayout.Space(8f);
+        EditorGUILayout.BeginHorizontal();
+        if (GUILayout.Button("복사")) CopySelection();
+        if (GUILayout.Button("삭제"))
+        {
+            DeleteSelection();
+            GUIUtility.ExitGUI();
+        }
+        EditorGUILayout.EndHorizontal();
+    }
+
+    /// <summary>종류에 맞는 설정 칸들 (시간과 종류는 빼고). 하나를 고를 때와 같은 종류 여러 개를 함께 고칠 때 쓴다.</summary>
+    void DrawObstacleFields(ObstacleData o)
+    {
         switch (o.type)
         {
             case "cannon":
@@ -359,10 +481,13 @@ public partial class LevelEditorWindow
                 EditorGUILayout.LabelField(" ", "발사기 쪽 벽부터 보이는 칸 수. 기본 0은 격자 끝까지", EditorStyles.miniLabel);
                 EditOptional("유지 시간 (초)", o.holdTime, defaults.laser.defaultHoldTime, v => o.holdTime = v);
                 EditOptional("차지 시간 (초)", o.chargeTime, defaults.laser.openTime, v => o.chargeTime = v);
+                EditOptional("두께 (칸)", o.thickness, defaults.laser.thickness, v => o.thickness = v);
+                EditorGUILayout.LabelField(" ", "1이면 한 줄. 3이면 양옆 줄까지 덮는다", EditorStyles.miniLabel);
                 break;
 
             case "floor":
-                DrawPlacement(o, PickMode.Cell);
+                DrawFloorPattern(o);
+                if (o.FloorPattern == "") DrawPlacement(o, PickMode.Cell);
                 EditOptional("경고 시간 (초)", o.warnTime, defaults.floor.defaultWarnTime, v => o.warnTime = v);
                 EditOptional("막는 시간 (초)", o.blockTime, defaults.floor.defaultBlockTime, v => o.blockTime = v);
                 break;
@@ -398,9 +523,29 @@ public partial class LevelEditorWindow
                     RecordUndo("어둠 켜기/끄기");
                     o.enabled = dark;
                 }
+                if (o.enabled) EditOptional("깜빡이는 시간 (초)", o.flickerTime, defaults.dark.flickerTime, v => o.flickerTime = v);
                 EditorGUILayout.HelpBox(o.enabled
-                    ? "이 시간부터 맵이 어두워집니다. 포탄과 발사기가 더 밝게 빛나고, 포탄·발사기·하트 주변의 격자 선만 보입니다. 다음에 끄는 이벤트까지 유지됩니다."
+                    ? "이 시간부터 불빛이 깜빡이다 꺼지며 맵이 어두워집니다. 포탄과 발사기가 더 밝게 빛나고, 포탄·발사기·하트 주변의 격자 선만 보입니다. 다음에 끄는 이벤트까지 유지됩니다."
                     : "이 시간부터 다시 밝아집니다.", MessageType.None);
+                break;
+
+            case "text":
+                EditorGUILayout.LabelField("보여 줄 글자");
+                EditorGUI.BeginChangeCheck();
+                string caption = EditorGUILayout.TextArea(o.text ?? "", GUILayout.MinHeight(40f));
+                if (EditorGUI.EndChangeCheck())
+                {
+                    RecordUndo("안내 문구 바꾸기");
+                    o.text = caption;
+                }
+                EditOptional("보여 주는 시간 (초)", o.holdTime, defaults.captionTime, v => o.holdTime = v);
+                EditorGUILayout.HelpBox("이 시간부터 화면 아래에 글자가 나타났다가 사라집니다. 튜토리얼 안내용이고, 미리보기에서도 보입니다. 기본 시간은 Game Screens의 Caption Time입니다.", MessageType.None);
+                break;
+
+            case "clear":
+                EditorGUILayout.HelpBox(
+                    "이 시간에 화면에 나와 있는 장애물, 발사기, 경고가 한꺼번에 사라집니다. 발사기만 나와 있고 아직 쏘지 않은 것도 사라져서 쏘지 않습니다.\n" +
+                    "이 시간 뒤에 나타나는 장애물은 평소처럼 나오고, 벽 이동·텔레포트·어둠은 그대로입니다.", MessageType.None);
                 break;
 
             default:
@@ -412,18 +557,6 @@ public partial class LevelEditorWindow
         {
             EditorGUILayout.HelpBox("그 시간의 격자에 이 줄이나 칸이 없어서 게임에서 나오지 않습니다. 벽 이동으로 격자가 줄어든 때인지 확인해 주세요.", MessageType.Warning);
         }
-
-        DrawRepeatSection();
-
-        GUILayout.Space(8f);
-        EditorGUILayout.BeginHorizontal();
-        if (GUILayout.Button("복사")) CopySelection();
-        if (GUILayout.Button("삭제"))
-        {
-            DeleteSelection();
-            GUIUtility.ExitGUI();
-        }
-        EditorGUILayout.EndHorizontal();
     }
 
     /// <summary>
@@ -482,6 +615,38 @@ public partial class LevelEditorWindow
     /// 랜덤·플레이어 줄이면 어느 쪽에서 올지만 고르고, 실제 자리는 게임에서 나타나는 순간 정해진다.
     /// 발사기가 있는 장애물은 발사기가 날아오는 쪽도 고른다.
     /// </summary>
+    static readonly string[] FloorPatternKeys = { "", "odd", "even" };
+    static readonly string[] FloorPatternNames = { "한 칸", "홀수 칸 모두", "짝수 칸 모두" };
+
+    /// <summary>바닥 포탄이 나올 칸: 한 칸, 또는 체스판 무늬로 홀수 칸·짝수 칸 모두</summary>
+    void DrawFloorPattern(ObstacleData o)
+    {
+        int current = Mathf.Max(0, Array.IndexOf(FloorPatternKeys, o.FloorPattern));
+        EditorGUI.BeginChangeCheck();
+        int picked = EditorGUILayout.Popup("나오는 칸", current, FloorPatternNames);
+        if (EditorGUI.EndChangeCheck() && picked != current)
+        {
+            RecordUndo("바닥 포탄 나오는 칸 바꾸기");
+            o.pattern = FloorPatternKeys[picked];
+            if (o.pattern != "") o.target = "";   // 홀수/짝수 칸 모두면 자리를 따로 고르지 않는다.
+            GUIUtility.ExitGUI();
+        }
+
+        if (o.FloorPattern == "") return;
+
+        // 그 시간의 격자를 체스판 무늬로 작게 보여 준다. (■ 나오는 칸)
+        var b = BoundsAt(o.time);
+        int parity = o.FloorPattern == "odd" ? 1 : 0;
+        var lines = new System.Text.StringBuilder();
+        for (int y = b.maxY - 1; y >= b.minY; y--)
+        {
+            for (int x = b.minX; x < b.maxX; x++) lines.Append(((x + y) & 1) == parity ? "■ " : "□ ");
+            if (y > b.minY) lines.Append('\n');
+        }
+        EditorGUILayout.HelpBox("칸 [x, y]에서 x+y가 " + (parity == 1 ? "홀수" : "짝수") + "인 칸 모두에서 한꺼번에 튀어나옵니다. "
+            + "(가운데 칸은 짝수) 그 시간의 격자에 있는 칸 모두가 대상이고, 소리는 한 번만 납니다.\n" + lines, MessageType.None);
+    }
+
     void DrawPlacement(ObstacleData o, PickMode mode)
     {
         bool isCell = mode == PickMode.Cell;
@@ -582,6 +747,15 @@ public partial class LevelEditorWindow
             if (o.IsAngledLaser) return;   // 각도 레이저는 벽에 붙지 않으므로 아래 설정이 없다.
 
             var atBaseLabel = new GUIContent("발사기 처음 격자 자리", "켜면 격자가 줄어도 발사기가 처음 격자(5x5)의 벽 바깥에 있습니다. 시간은 그대로 그때의 벽에 닿는 순간입니다.");
+
+            // 레벨 전체 설정이 켜져 있으면 모든 발사기가 이미 처음 자리라서, 켜진 채로 잠가 둔다.
+            if (level.launcherAtBase)
+            {
+                using (new EditorGUI.DisabledScope(true))
+                    EditorGUILayout.Toggle(new GUIContent(atBaseLabel.text + " (레벨 전체)", "맨 위의 '발사기 처음 격자 자리'가 켜져 있어 모든 발사기가 처음 격자 자리에 있습니다."), true);
+                return;
+            }
+
             EditorGUI.BeginChangeCheck();
             bool atBase = EditorGUILayout.Toggle(atBaseLabel, o.launcherAtBase);
             if (EditorGUI.EndChangeCheck())
@@ -751,6 +925,8 @@ public partial class LevelEditorWindow
             case "wall": return "벽이 도착하는 순간";
             case "portal": return "텔레포트가 켜지거나 꺼지는 순간";
             case "dark": return "어두워지거나 밝아지기 시작하는 순간";
+            case "clear": return "나와 있는 것이 모두 사라지는 순간";
+            case "text": return "글자가 나타나는 순간";
             default: return "";
         }
     }

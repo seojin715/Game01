@@ -33,6 +33,12 @@
 /[Mm]emoryCaptures/
 /[Rr]ecordings/
 
+# 포스터 촬영 도구(PosterCapture)로 찍은 사진
+/[Pp]oster[Ss]hots/
+
+# 플레이 기록 (학생 이름이 들어 있어서 올리지 않음)
+/[Rr]ecords/
+
 # 블렌더 백업 파일
 *.blend1
 *.blend1.meta

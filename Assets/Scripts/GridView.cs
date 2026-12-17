@@ -13,6 +13,8 @@ using UnityEngine;
 /// 결국 벽 전체가 바뀌고, 꺼질 때는 거꾸로 가운데로 줄어든다. 안쪽 칸 경계선은 그대로다. 하트가 끝 칸에 있으면
 /// 그 줄의 양쪽 벽에서 그 칸 길이만큼의 벽 선이 조금 굵어지며 은은하게 빛난다. (넘어갈 수 있는 문)
 /// 실제로 넘어가는 순간에는 빛나던 양쪽 벽 선이 잠깐 더 밝고 굵어졌다가 돌아온다.
+///
+/// 벽 이동 이벤트로 벽이 움직이는 동안에는 그 벽 선이 굵어지며 빛나고, 도착하면 서서히 원래 선으로 돌아온다.
 /// </summary>
 [RequireComponent(typeof(GameGrid))]
 public class GridView : MonoBehaviour
@@ -32,6 +34,25 @@ public class GridView : MonoBehaviour
 
     [Tooltip("경고 띠를 그리는 순서. 격자 선보다 아래")]
     public int warningSortingOrder = -12;
+
+    [Header("움직이는 벽 빛")]
+    [Tooltip("켜면 벽 이동 이벤트로 벽이 움직이는 동안 그 벽 선이 빛난다.")]
+    public bool glowMovingWalls = true;
+
+    [Tooltip("움직이는 벽 선의 색. 무적 중 화면 반전이면 뒤집힌다.")]
+    public Color movingWallColor = Color.white;
+
+    [Tooltip("움직이는 벽 선의 두께 (격자 선 두께 대비)")]
+    [Range(1f, 6f)] public float movingWallThickness = 2.5f;
+
+    [Tooltip("움직이는 벽 선의 밝기. 1보다 크면 Bloom이 번져서 빛난다.")]
+    [Range(1f, 6f)] public float movingWallIntensity = 2.5f;
+
+    [Tooltip("벽이 움직이기 시작할 때 빛이 차오르는 시간 (노래 시간, 초)")]
+    [Min(0.01f)] public float movingWallFadeIn = 0.08f;
+
+    [Tooltip("벽이 도착한 뒤 빛이 사라지는 시간 (노래 시간, 초)")]
+    [Min(0.01f)] public float movingWallFadeOut = 0.3f;
 
     [Header("텔레포트 벽")]
     [Tooltip("텔레포트가 켜졌을 때 바깥 벽 선의 색. 무적 중 화면 반전이면 뒤집힌다.")]
@@ -110,6 +131,9 @@ public class GridView : MonoBehaviour
 
     void LateUpdate()
     {
+        // 포스터 촬영 도구가 빛을 켰으면 격자 선을 1보다 밝게 그려 Bloom으로 빛나게 한다. (보통은 1)
+        if (lineMaterial != null) lineMaterial.SetColor(ColorProperty, SpriteMaterial.Glow(Color.white, PosterCapture.GridGlow));
+
         // 노래 시작 전 3, 2, 1을 세는 동안은 숫자 칸만 보이도록 격자를 감춘다.
         if (Countdown.IsActive)
         {
@@ -134,6 +158,7 @@ public class GridView : MonoBehaviour
             var position = new Vector2(grid.EdgeToWorldX(x), midY);
             bool wall = x == b.minX || x == b.maxX;
             if (wall) PlaceWall(position, Vector2.up, verticalLength, color, portal.blend);
+            if (wall) PlaceMovingWallGlow(position, Vector2.up, verticalLength, x == b.minX ? GridSide.Left : GridSide.Right);
             else PlaceLine(position, new Vector2(lineWidth, verticalLength), color);
         }
 
@@ -145,6 +170,7 @@ public class GridView : MonoBehaviour
             var position = new Vector2(midX, grid.EdgeToWorldY(y));
             bool wall = y == b.minY || y == b.maxY;
             if (wall) PlaceWall(position, Vector2.right, horizontalLength, color, portal.blend);
+            if (wall) PlaceMovingWallGlow(position, Vector2.right, horizontalLength, y == b.minY ? GridSide.Bottom : GridSide.Top);
             else PlaceLine(position, new Vector2(horizontalLength, lineWidth), color);
         }
 
@@ -204,8 +230,30 @@ public class GridView : MonoBehaviour
         }
     }
 
+    /// <summary>벽 이동 이벤트로 side 벽이 움직이는 동안, 그 벽 선 위에 굵고 빛나는 선을 겹쳐 놓는다.</summary>
+    void PlaceMovingWallGlow(Vector2 center, Vector2 along, float length, GridSide side)
+    {
+        if (!glowMovingWalls) return;
+
+        float glow = grid.WallMoveGlow(side, movingWallFadeIn, movingWallFadeOut);
+        if (glow <= 0f) return;
+
+        // 빛이 차오를수록 굵어지고 진해진다.
+        Vector2 across = new Vector2(Mathf.Abs(along.y), Mathf.Abs(along.x));
+        float width = lineWidth * Mathf.Lerp(1f, movingWallThickness, glow);
+        Color color = ScreenInvert.Apply(movingWallColor);
+        color.a *= glow;
+        PlaceWallGlow(center, along * length + across * width, color, movingWallIntensity, glowSortingOrder);
+    }
+
     /// <summary>텔레포트 중 빛나는 굵은 벽 토막 하나를 놓는다.</summary>
     void PlaceWallGlow(Vector2 position, Vector2 size)
+    {
+        PlaceWallGlow(position, size, ScreenInvert.Apply(portalWallColor), portalWallIntensity, sortingOrder);   // 화면 반전 중에는 검게 보인다.
+    }
+
+    /// <summary>빛나는 굵은 벽 토막 하나를 놓는다. intensity가 1보다 크면 Bloom이 번진다.</summary>
+    void PlaceWallGlow(Vector2 position, Vector2 size, Color color, float intensity, int order)
     {
         if (usedWallGlows >= wallGlows.Count)
         {
@@ -216,14 +264,14 @@ public class GridView : MonoBehaviour
 
         var renderer = wallGlows[usedWallGlows++];
         renderer.enabled = true;
-        renderer.color = ScreenInvert.Apply(portalWallColor);   // 화면 반전 중에는 검게 보인다.
-        renderer.sortingOrder = sortingOrder;
+        renderer.color = color;
+        renderer.sortingOrder = order;
         renderer.transform.position = position;
         renderer.transform.localScale = new Vector3(size.x, size.y, 1f);
 
         // 같은 머티리얼을 쓰면서 1보다 밝게 그려서 Bloom이 번지게 한다.
         gateProperties.Clear();
-        gateProperties.SetColor(ColorProperty, SpriteMaterial.Glow(Color.white, portalWallIntensity));
+        gateProperties.SetColor(ColorProperty, SpriteMaterial.Glow(Color.white, intensity));
         renderer.SetPropertyBlock(gateProperties);
     }
 

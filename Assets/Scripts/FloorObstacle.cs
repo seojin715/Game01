@@ -44,8 +44,14 @@ public class FloorSettings
     [Tooltip("깜빡일 때 어두워지는 불투명도")]
     [Range(0f, 1f)] public float blinkAlpha = 0.3f;
 
-    [Tooltip("해제된 뒤 작아지며 사라지는 시간")]
+    [Tooltip("깜빡이는 동안 밝아질 때의 불투명도. 1보다 작게 둬서 깜빡이는 동안 완전한 색으로 돌아가지 않고 반투명하게만 깜빡인다. Blink Alpha와 같게 하면 깜빡이지 않고 반투명한 채로 있다.")]
+    [Range(0f, 1f)] public float blinkBrightAlpha = 0.5f;
+
+    [Tooltip("해제된 뒤 옅어지며 사라지는 시간")]
     [Min(0.01f)] public float fadeOutTime = 0.15f;
+
+    [Tooltip("다 사라질 때의 크기 비율. 깜빡이기 시작할 때부터 다 사라질 때까지 이 크기로 쉬지 않고 작아진다.")]
+    [Range(0f, 1f)] public float endScale = 0.5f;
 
     [Header("소리")]
     [Tooltip("바닥 포탄이 튀어나오는 순간(time) 나는 소리")]
@@ -72,6 +78,7 @@ public class FloorObstacle : LevelObstacle
 {
     readonly FloorSettings settings;
     readonly Vector2Int cell;
+    readonly bool playSound;   // 홀수/짝수 칸 모두에 한꺼번에 나올 때는 한 칸만 소리를 낸다.
     readonly Vector2 center;
     readonly float cellWorld;
     readonly float blockWorldSize;
@@ -85,11 +92,12 @@ public class FloorObstacle : LevelObstacle
     SpriteRenderer block;
     bool isBlocking;
 
-    public FloorObstacle(ObstacleData data, ObstacleContext context, FloorSettings settings, Vector2Int cell)
+    public FloorObstacle(ObstacleData data, ObstacleContext context, FloorSettings settings, Vector2Int cell, bool playSound = true)
         : base(data, context)
     {
         this.settings = settings;
         this.cell = cell;
+        this.playSound = playSound;
 
         cellWorld = context.CellSize;
         center = context.grid.CellToWorld(cell.x, cell.y);
@@ -129,8 +137,11 @@ public class FloorObstacle : LevelObstacle
     {
         if (root == null) return;
 
-        settings.sound.PlayAt(riseStart, songTime, previousSongTime);
-        settings.offSound.PlayAt(blockEnd, songTime, previousSongTime);
+        if (playSound)
+        {
+            settings.sound.PlayAt(riseStart, songTime, previousSongTime);
+            settings.offSound.PlayAt(blockEnd, songTime, previousSongTime);
+        }
         UpdateWarning(songTime);
         UpdateBlock(songTime);
 
@@ -173,19 +184,27 @@ public class FloorObstacle : LevelObstacle
         float rise = Mathf.Clamp01((t - riseStart) / settings.riseTime);
         if (rise < 1f) scale = RiseCurve(rise);
 
-        // 해제 직전 깜빡여서 곧 풀린다는 것을 알린다.
-        if (t < blockEnd && t >= blockEnd - settings.blinkTime)
+        // 깜빡이기 시작할 때부터 다 사라질 때까지 쉬지 않고 작아진다. (중간에 원래 크기로 돌아가지 않는다)
+        float shrinkStart = blockEnd - settings.blinkTime;
+        if (t >= shrinkStart)
         {
-            bool dim = Mathf.FloorToInt((t - (blockEnd - settings.blinkTime)) * settings.blinkRate * 2f) % 2 == 0;
-            if (dim) alpha = settings.blinkAlpha;
+            float shrink = Mathf.Clamp01((t - shrinkStart) / (settings.blinkTime + settings.fadeOutTime));
+            scale *= Mathf.Lerp(1f, settings.endScale, shrink);
         }
 
-        // 해제되면 작아지며 사라진다.
+        // 해제 직전 반투명하게 깜빡여서 곧 풀린다는 것을 알린다. (깜빡이는 동안 완전한 색으로는 돌아가지 않는다)
+        if (t < blockEnd && t >= shrinkStart)
+        {
+            bool dim = Mathf.FloorToInt((t - shrinkStart) * settings.blinkRate * 2f) % 2 == 0;
+            alpha = dim ? settings.blinkAlpha : settings.blinkBrightAlpha;
+        }
+
+        // 해제되면 옅어지며 사라진다. 깜빡였으면 옅은 상태에서 이어서 옅어진다. (원래 색으로 돌아갔다가 사라지지 않게)
         if (t >= blockEnd)
         {
             float fade = Mathf.Clamp01((t - blockEnd) / settings.fadeOutTime);
-            scale *= Mathf.Lerp(1f, 0.5f, fade);
-            alpha *= 1f - fade;
+            float startAlpha = settings.blinkTime > 0f ? settings.blinkAlpha : 1f;
+            alpha = startAlpha * (1f - fade);
         }
 
         block.transform.localScale = Vector3.one * (blockWorldSize * scale);

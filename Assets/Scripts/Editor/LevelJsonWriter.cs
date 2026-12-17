@@ -19,6 +19,8 @@ public static class LevelJsonWriter
         sb.Append("  \"bpm\": ").Append(Number(level.bpm)).Append(",\n");
         sb.Append("  \"offset\": ").Append(Number(level.offset)).Append(",\n");
         sb.Append("  \"obstacleColor\": ").Append(Text(level.obstacleColor)).Append(",\n");
+        if (level.launcherAtBase) sb.Append("  \"launcherAtBase\": true,\n");   // 레벨 전체 발사기 처음 자리 (켰을 때만 적는다)
+        if (level.endTime > 0f) sb.Append("  \"endTime\": ").Append(Number(level.endTime)).Append(",\n");   // 끝나는 시간 (정했을 때만)
         sb.Append("  \"obstacles\": [");
 
         var obstacles = level.obstacles ?? new ObstacleData[0];
@@ -82,6 +84,7 @@ public static class LevelJsonWriter
                 Optional(sb, "warnLength", o.warnLength);
                 Optional(sb, "holdTime", o.holdTime);
                 Optional(sb, "chargeTime", o.chargeTime);
+                Optional(sb, "thickness", o.thickness);
                 break;
 
             case "laser":
@@ -92,12 +95,14 @@ public static class LevelJsonWriter
                 Optional(sb, "warnLength", o.warnLength);
                 Optional(sb, "holdTime", o.holdTime);
                 Optional(sb, "chargeTime", o.chargeTime);
+                Optional(sb, "thickness", o.thickness);
                 break;
 
             case "floor":
                 int x = o.cell != null && o.cell.Length > 0 ? o.cell[0] : 0;
                 int y = o.cell != null && o.cell.Length > 1 ? o.cell[1] : 0;
                 sb.Append(", \"cell\": [").Append(x).Append(", ").Append(y).Append(']');
+                if (o.FloorPattern != "") sb.Append(", \"pattern\": \"").Append(o.FloorPattern).Append('"');
                 Optional(sb, "warnTime", o.warnTime);
                 Optional(sb, "blockTime", o.blockTime);
                 break;
@@ -130,6 +135,15 @@ public static class LevelJsonWriter
             case "portal":
             case "dark":
                 sb.Append(", \"enabled\": ").Append(o.enabled ? "true" : "false");
+                if (o.type == "dark" && o.enabled) Optional(sb, "flickerTime", o.flickerTime);
+                break;
+
+            case "clear":
+                break;   // 시간만 있으면 된다.
+
+            case "text":
+                sb.Append(", \"text\": ").Append(Text(o.text));
+                Optional(sb, "holdTime", o.holdTime);
                 break;
 
             default:

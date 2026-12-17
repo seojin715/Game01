@@ -116,6 +116,18 @@ public class LaserSettings
            + "소리가 서서히 커지는 파일이면 가장 큰 부분이 박자에 오도록 앞당긴다. 예: -0.1이면 0.1초 먼저")]
     [Range(-0.5f, 0.5f)] public float fireSoundOffset = -0.1f;
 
+    [Tooltip("두꺼운 레이저가 켜지는 순간 나는 소리 (더 묵직한 소리). 비워 두면 두꺼운 레이저도 위의 발사 소리를 쓴다.")]
+    public AudioClip thickFireSound;
+
+    [Tooltip("두께가 이 값(칸)보다 크면 두꺼운 레이저 소리를 낸다. 1이면 1칸보다 두꺼운 레이저부터")]
+    [Min(0f)] public float thickSoundAbove = 1f;
+
+    [Tooltip("두꺼운 레이저 소리 크기 (0~4). 1이 파일의 원래 크기")]
+    [Range(0f, SoundEffects.MaxVolume)] public float thickFireVolume = 0.3f;
+
+    [Tooltip("두꺼운 레이저 소리를 켜지는 순간보다 얼마나 일찍(-) 또는 늦게(+)낼지 (노래 시간, 초)")]
+    [Range(-0.5f, 0.5f)] public float thickFireSoundOffset = -0.1f;
+
     [Header("화면 흔들림")]
     [Tooltip("켜면 레이저가 켜지는 순간 화면이 살짝 흔들린다. (여러 줄이 동시에 켜져도 더해지지 않는다)")]
     public bool shakeOnActivate = true;
@@ -179,6 +191,9 @@ public class LaserObstacle : LevelObstacle
     readonly Vector2 warnCenter;    // 경고 막대의 한가운데
     readonly float warnLength;      // 경고 막대의 길이 (그 줄의 격자 부분. 각도 레이저는 격자 밖이 잘려서 보인다)
     readonly float beamThickness;   // 월드 단위 두께 (경고 두께, 판정 기준)
+    readonly bool thickSound;       // 두꺼운 레이저라서 묵직한 발사 소리를 내는지
+    readonly float warnAcrossMin = float.NegativeInfinity;   // 두꺼운 경고가 격자 밖으로 나가지 않게 자를 범위 (경고 가운데 줄에서 across 방향 거리)
+    readonly float warnAcrossMax = float.PositiveInfinity;
     readonly float coreDiameter;    // 다 커진 원의 지름 = 보이는 레이저 두께
     readonly float wingLength;
     readonly float flickerSeed;     // 레이저마다 떨림이 조금씩 다르게
@@ -257,7 +272,10 @@ public class LaserObstacle : LevelObstacle
         float cell = context.CellSize;
         var grid = context.grid;
         var bounds = grid.BoundsAt(data.time);
-        beamThickness = settings.thickness * cell;
+        // 두께는 레벨에서 레이저마다 정할 수 있다. (없으면 설정값) 줄 가운데를 중심으로 양쪽으로 퍼진다.
+        float thicknessCells = data.thickness > 0f ? data.thickness : settings.thickness;
+        beamThickness = thicknessCells * cell;
+        thickSound = settings.thickFireSound != null && thicknessCells > settings.thickSoundAbove + 0.001f;
         float warnLimit = (data.warnLength > 0f ? data.warnLength : settings.defaultWarnLength) * cell;   // 경고 표시 길이. 0이면 격자 끝까지
 
         if (side is GridSide wall)
@@ -269,7 +287,7 @@ public class LaserObstacle : LevelObstacle
             warnLength = warnLimit > 0f ? Mathf.Min(warnLimit, gridLength) : gridLength;
             warnCenter = nearEdge + direction * (warnLength * 0.5f);
 
-            origin = LauncherEdgePoint(grid, wall, data) - direction * (settings.launcherDistance * cell);
+            origin = LauncherEdgePoint(context, wall, data) - direction * (settings.launcherDistance * cell);
             beamLength = gridLength + Vector2.Distance(origin, nearEdge);
             flickerSeed = data.line * 1.7f + (GridSideUtil.IsHorizontal(wall) ? 0f : 0.9f);
         }
@@ -297,6 +315,16 @@ public class LaserObstacle : LevelObstacle
         }
 
         across = new Vector2(-direction.y, direction.x);
+
+        // 가로·세로 레이저의 경고는 두께가 격자보다 넓어도 격자 안까지만 보이게 자른다. (그 시간의 격자 기준)
+        // 각도 레이저는 아래에서 격자 밖을 잘라 주는 머티리얼을 쓴다.
+        if (!angled)
+        {
+            float a = Vector2.Dot(new Vector2(grid.EdgeToWorldX(bounds.minX), grid.EdgeToWorldY(bounds.minY)) - warnCenter, across);
+            float b = Vector2.Dot(new Vector2(grid.EdgeToWorldX(bounds.maxX), grid.EdgeToWorldY(bounds.maxY)) - warnCenter, across);
+            warnAcrossMin = Mathf.Min(a, b);
+            warnAcrossMax = Mathf.Max(a, b);
+        }
         rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
 
         wingLength = settings.launcherLength * cell;
@@ -385,10 +413,12 @@ public class LaserObstacle : LevelObstacle
 
         // 켜지는 순간을 지나는 프레임에 화면을 살짝 흔든다.
         // 소리 낼 때(켜지는 순간 + 소리 시작 조절)를 지나는 프레임에 발사 소리를 낸다.
-        float soundTime = activeStart + settings.fireSoundOffset;
+        // 두꺼운 레이저는 따로 정한 묵직한 소리를 낸다.
+        float soundTime = activeStart + (thickSound ? settings.thickFireSoundOffset : settings.fireSoundOffset);
         if (previousSongTime < soundTime && songTime >= soundTime && songTime < activeEnd)
         {
-            SoundEffects.Play(settings.fireSound, settings.fireVolume);
+            if (thickSound) SoundEffects.Play(settings.thickFireSound, settings.thickFireVolume);
+            else SoundEffects.Play(settings.fireSound, settings.fireVolume);
         }
 
         if (settings.shakeOnActivate && previousSongTime < activeStart && songTime >= activeStart && songTime < activeEnd)
@@ -413,8 +443,17 @@ public class LaserObstacle : LevelObstacle
         float progress = Mathf.Clamp01((t - warnStart) / (activeStart - warnStart));
         float alpha = settings.warnAlpha * Mathf.Lerp(0.5f, 1f, progress) * appear;
 
-        // 나타날 때 두께가 살짝 커지면서 선명해진다.
-        warning.transform.localScale = BarScale(warnLength, beamThickness * Mathf.Lerp(0.6f, 1f, appear));
+        // 나타날 때 두께가 살짝 커지면서 선명해진다. 격자 밖으로 나가는 부분은 잘라 낸다.
+        float half = beamThickness * Mathf.Lerp(0.6f, 1f, appear) * 0.5f;
+        float low = Mathf.Max(-half, warnAcrossMin);
+        float high = Mathf.Min(half, warnAcrossMax);
+        if (high <= low)
+        {
+            warning.enabled = false;
+            return;
+        }
+        warning.transform.position = warnCenter + across * ((low + high) * 0.5f);
+        warning.transform.localScale = BarScale(warnLength, high - low);
         warning.color = WarningColor(alpha);
     }
 

@@ -354,6 +354,25 @@ public class GameGrid : MonoBehaviour
         return edge;
     }
 
+    /// <summary>
+    /// side 벽이 지금 움직이는 정도 (0~1). 움직이기 시작하면 fadeIn초 동안 1이 되고, 움직이는 동안 1,
+    /// 도착한 뒤 fadeOut초 동안 0으로 돌아간다. 움직이는 벽을 빛나게 할 때 쓴다.
+    /// </summary>
+    public float WallMoveGlow(GridSide side, float fadeIn, float fadeOut)
+    {
+        float t = SongTime;
+        float glow = 0f;
+        foreach (var s in segments[(int)side])
+        {
+            if (Mathf.Approximately(s.from, s.to) || t < s.moveStart || t > s.moveEnd + fadeOut) continue;
+
+            float rise = Mathf.Clamp01((t - s.moveStart) / Mathf.Max(0.001f, fadeIn));
+            float fall = t <= s.moveEnd ? 1f : 1f - (t - s.moveEnd) / Mathf.Max(0.001f, fadeOut);
+            glow = Mathf.Max(glow, Mathf.SmoothStep(0f, 1f, Mathf.Min(rise, fall)));
+        }
+        return glow;
+    }
+
     /// <summary>지금 줄어들 예정이거나 줄어드는 중인 칸들의 경고 띠를 output에 담는다.</summary>
     public void GetShrinkWarnings(List<ShrinkWarning> output)
     {

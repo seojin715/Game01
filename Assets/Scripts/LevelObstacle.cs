@@ -34,6 +34,9 @@ public class ObstacleContext
     /// <summary>한 박 길이 (초). 박 단위로 움직임을 정하는 장애물(분열탄)만 쓴다.</summary>
     public float beatLength = 0.5f;
 
+    /// <summary>레벨 전체 설정(launcherAtBase). 켜져 있으면 모든 발사기가 격자가 줄어도 처음 격자(5x5) 벽 바깥에 있다.</summary>
+    public bool launcherAtBase;
+
     /// <summary>장애물이 하트에 닿았을 때 부른다.</summary>
     public Action<LevelObstacle> onPlayerHit;
 
@@ -142,12 +145,13 @@ public abstract class LevelObstacle
 
     /// <summary>
     /// 발사기 자리의 기준이 되는 벽 위의 점. 평소에는 그 시간의 벽(EdgePoint)이고,
-    /// launcherAtBase면 격자가 줄어도 처음 격자(5x5)의 벽에 둔다. 격자가 처음보다 크면 격자 안에 놓이지 않게 그때의 벽에 둔다.
+    /// launcherAtBase면(장애물이나 레벨 전체 설정) 격자가 줄어도 처음 격자(5x5)의 벽에 둔다. 격자가 처음보다 크면 격자 안에 놓이지 않게 그때의 벽에 둔다.
     /// </summary>
-    protected static Vector2 LauncherEdgePoint(GameGrid grid, GridSide side, ObstacleData data)
+    protected static Vector2 LauncherEdgePoint(ObstacleContext context, GridSide side, ObstacleData data)
     {
+        var grid = context.grid;
         Vector2 point = EdgePoint(grid, side, data.line, data.time);
-        if (!data.launcherAtBase) return point;
+        if (!data.launcherAtBase && !context.launcherAtBase) return point;
 
         float baseEdge = grid.BaseBounds.Edge(side);
         switch (side)
