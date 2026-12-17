@@ -311,8 +311,13 @@ public partial class LevelEditorWindow : EditorWindow
         // 끝나는 시간: 0이면 노래 끝까지, 0보다 크면 그 시간에 클리어 (튜토리얼처럼 곡 앞부분만 쓸 때)
         EditorGUIUtility.labelWidth = 70f;
         float endTime = EditorGUILayout.FloatField(new GUIContent("끝나는 시간",
-            "0이면 노래가 끝날 때 클리어. 0보다 크면 이 노래 시간(초)에 레벨이 끝나고 클리어가 뜹니다. 튜토리얼처럼 곡 앞부분만 쓸 때."),
+            "0이면 노래가 끝날 때 클리어. 0보다 크면 이 노래 시간(초)에 레벨이 끝나고 클리어가 뜹니다. 노래는 끝까지 계속 흐르고, 진행바는 이 시간에 꽉 찹니다. 이 시간 뒤의 장애물은 나오지 않습니다. 타임라인에 빨간 선으로 보입니다."),
             level.endTime, GUILayout.Width(130f));
+        // 주황 커서 시간을 끝나는 시간으로, 또는 끝나는 시간을 지워 노래 끝까지
+        if (GUILayout.Button(new GUIContent("커서로", $"주황 커서 시간({cursorTime:0.00}초)을 끝나는 시간으로 정합니다."), EditorStyles.miniButtonLeft, GUILayout.Width(46f)))
+            endTime = Mathf.Max(0.01f, cursorTime);
+        if (GUILayout.Button(new GUIContent("없음", "끝나는 시간을 지워서 노래가 끝날 때 클리어되게 합니다."), EditorStyles.miniButtonRight, GUILayout.Width(36f)))
+            endTime = 0f;
 
         // 레벨 전체 설정: 켜면 모든 발사기가 격자가 줄어도 처음 격자(5x5) 벽 바깥에 있다.
         bool atBase = EditorGUILayout.ToggleLeft(new GUIContent("발사기 처음 격자 자리",
@@ -526,9 +531,9 @@ public partial class LevelEditorWindow : EditorWindow
                 {
                     if (o.cell != null && o.cell.Length >= 2) o.cell = new[] { o.cell[0] + repeatCellStep.x * k, o.cell[1] + repeatCellStep.y * k };
                 }
-                else if (o.IsAngledLaser)
+                else if (o.IsAngled)
                 {
-                    // 각도 레이저는 원을 따라 돈다. 360도를 넘으면 0도부터 이어진다.
+                    // 각도 레이저·포탄은 원을 따라 돈다. 360도를 넘으면 0도부터 이어진다.
                     o.angle = NormalizeAngle(source.angle + repeatAngleStep * k);
                 }
                 else if (o.type != "wall" && o.type != "portal" && o.type != "dark" && o.type != "clear" && o.type != "text")

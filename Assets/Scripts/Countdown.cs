@@ -73,6 +73,9 @@ public class Countdown : MonoBehaviour
     /// <summary>지금 세는 중인지 (노래를 불러오는 동안 포함). 이 동안 하트와 장애물이 멈춘다.</summary>
     public static bool IsActive { get; private set; }
 
+    /// <summary>세기를 잠깐 멈춘다. (카운트다운 중 일시정지 화면을 열면 GameScreens가 켠다) 멈춘 동안은 시간이 흐르지 않는다.</summary>
+    public static bool Paused { get; set; }
+
     static readonly int ColorProperty = Shader.PropertyToID("_Color");
 
     // 선 조각. 겹치지 않게 꼭짓점(작은 정사각형), 가로 변, 세로 변으로 나눠 둔다.
@@ -92,10 +95,15 @@ public class Countdown : MonoBehaviour
 
     // 지난 플레이에서 세던 중에 멈췄어도 새 플레이는 꺼진 상태로 시작한다.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetOnPlay() => IsActive = false;
+    static void ResetOnPlay()
+    {
+        IsActive = false;
+        Paused = false;
+    }
 
     void Awake()
     {
+        Paused = false;   // 일시정지 화면에서 다시 시작·메뉴로 씬을 다시 불러와도 멈춘 채로 남지 않게
         if (clock == null) clock = FindAnyObjectByType<SongClock>();
         if (grid == null) grid = FindAnyObjectByType<GameGrid>();
         if (!enabled || clock == null || grid == null || digits == null || digits.Length == 0) return;
@@ -144,6 +152,9 @@ public class Countdown : MonoBehaviour
             elapsed = 0f;
             return;
         }
+
+        // 일시정지 화면이 떠 있으면 숫자를 그대로 두고 기다린다.
+        if (Paused) return;
 
         // 한 프레임이 길게 멈칫해도(불러오기, 처음 그리기 등) 연출이 건너뛰지 않도록 한 번에 흐르는 시간을 제한한다.
         elapsed += Mathf.Min(Time.unscaledDeltaTime, maxFrameStep);
@@ -361,6 +372,7 @@ public class Countdown : MonoBehaviour
     void Finish(bool playSong)
     {
         IsActive = false;
+        Paused = false;
         if (alphas != null)
         {
             System.Array.Clear(alphas, 0, alphas.Length);

@@ -79,6 +79,12 @@ public class LevelPlayer : MonoBehaviour
     /// <summary>읽어 들인 레벨. 읽지 못했으면 null.</summary>
     public LevelData Level { get; private set; }
 
+    /// <summary>레벨이 끝나는 노래 시간. 레벨에 끝나는 시간(endTime)이 있으면 그 시간, 없으면 노래 길이다. 진행도는 이 시간을 끝으로 잰다.</summary>
+    public float EndOfPlay => Level != null && Level.endTime > 0f ? Level.endTime : (clock != null ? clock.Length : 0f);
+
+    /// <summary>클리어한 뒤에는 true. 노래가 계속 흘러도 맞지 않는다.</summary>
+    public bool Finished { get; set; }
+
     readonly List<LevelObstacle> schedule = new List<LevelObstacle>();   // 등장 시간 순
     readonly List<LevelObstacle> active = new List<LevelObstacle>();
     int nextIndex;
@@ -219,7 +225,7 @@ public class LevelPlayer : MonoBehaviour
                         break;
                     }
                     // target이 있으면 자리를 나타날 때 정한다. (무작위, 하트가 있는 줄)
-                    AddIfValid(string.IsNullOrWhiteSpace(data.target) || data.IsAngledLaser ? CreateObstacle(type, data, i) : CreateTargeted(type, data, i));
+                    AddIfValid(string.IsNullOrWhiteSpace(data.target) || data.IsAngled ? CreateObstacle(type, data, i) : CreateTargeted(type, data, i));
                     break;
 
                 case "wall":
@@ -532,6 +538,8 @@ public class LevelPlayer : MonoBehaviour
 
     LevelObstacle CreateCannon(ObstacleData data, ObstacleContext context, int index)
     {
+        // 각도 포탄은 줄이 아니라 격자를 둘러싼 원 위의 각도로 자리를 정한다.
+        if (data.IsAngledCannon) return new CannonObstacle(data, context, cannon, null);
         return TryGetSideAndLine(data, index, out var side) ? new CannonObstacle(data, context, cannon, side) : null;
     }
 
@@ -846,6 +854,7 @@ public class LevelPlayer : MonoBehaviour
             var obstacle = schedule[nextIndex++];
             if (obstacle.EndTime <= time) continue;   // 중간 시간부터 시작했을 때 이미 끝난 것은 건너뛴다.
             if (ClearTimeAfter(obstacle.AppearTime) <= time) continue;   // 이미 모두 지우기로 사라진 것도 건너뛴다.
+            if (Level.endTime > 0f && obstacle.Data.time > Level.endTime) continue;   // 끝나는 시간 뒤의 장애물은 나오지 않는다.
             obstacle.Spawn();
             active.Add(obstacle);
         }
@@ -988,12 +997,15 @@ public class LevelPlayer : MonoBehaviour
             return;
         }
 
+        if (Finished) return;   // 클리어한 뒤 (끝나는 시간 뒤에도 노래가 흐르는 동안)
+
         if (health == null)
         {
             Debug.Log($"피격 ({obstacle.Data}) - 씬에 PlayerHealth가 없어서 목숨은 줄지 않습니다.");
             return;
         }
 
+        health.CountContact(obstacle);   // 무적 중에 닿은 것도 따로 센다. (플레이 기록에만 저장)
         if (health.TakeDamage() && health.logHits)
         {
             Debug.Log($"맞은 장애물: {obstacle.Data}, 노래 위치 {clock.SongTime:0.00}초");

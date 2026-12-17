@@ -243,8 +243,29 @@ public class LaserObstacle : LevelObstacle
         direction = Quaternion.Euler(0f, 0f, -tilt) * (target - origin).normalized;
     }
 
+    /// <summary>
+    /// 각도로 쏘는 장애물(각도 레이저, 각도 포탄)의 발사기 자리와 쏘는 방향, 그 시간의 격자 사각형(월드).
+    /// 원의 가운데는 처음 격자의 가운데(화면 가운데)이고, 겨누는 곳은 data.time의 격자 가운데다.
+    /// 격자가 처음보다 커졌으면 원도 커진 만큼 물러난다.
+    /// </summary>
+    public static void AngleShot(ObstacleContext context, ObstacleData data, float radiusCells, out Vector2 origin, out Vector2 direction, out Rect gridRect)
+    {
+        var grid = context.grid;
+        var bounds = grid.BoundsAt(data.time);
+        var start = grid.BaseBounds;
+        Vector2 ringCenter = new Vector2(grid.EdgeToWorldX(start.Width * 0.5f), grid.EdgeToWorldY(start.Height * 0.5f));
+        Vector2 target = new Vector2(grid.EdgeToWorldX((bounds.minX + bounds.maxX) * 0.5f), grid.EdgeToWorldY((bounds.minY + bounds.maxY) * 0.5f));
+
+        float growX = Mathf.Max(0f, -bounds.minX, bounds.maxX - start.maxX);
+        float growY = Mathf.Max(0f, -bounds.minY, bounds.maxY - start.maxY);
+        Vector2 ringRadius = new Vector2(radiusCells + growX, radiusCells + growY) * context.CellSize;
+
+        AngleRay(ringCenter, ringRadius, target, data.angle, data.tilt, out origin, out direction);
+        gridRect = Rect.MinMaxRect(grid.EdgeToWorldX(bounds.minX), grid.EdgeToWorldY(bounds.minY), grid.EdgeToWorldX(bounds.maxX), grid.EdgeToWorldY(bounds.maxY));
+    }
+
     /// <summary>start에서 dir 쪽으로 가서 사각형에 처음 닿을 때까지의 거리. 비껴가면 사각형 가운데와 가장 가까워지는 곳까지의 거리.</summary>
-    static float DistanceToRect(Rect rect, Vector2 start, Vector2 dir)
+    public static float DistanceToRect(Rect rect, Vector2 start, Vector2 dir)
     {
         float enter = 0f, leave = float.PositiveInfinity;
         for (int axis = 0; axis < 2; axis++)
@@ -293,22 +314,11 @@ public class LaserObstacle : LevelObstacle
         }
         else
         {
-            // 원의 가운데는 처음 격자의 가운데(화면 가운데)이고, 겨누는 곳은 그 시간의 격자 가운데다.
-            var start = grid.BaseBounds;
-            float baseX = start.Width * 0.5f, baseY = start.Height * 0.5f;
-            Vector2 ringCenter = new Vector2(grid.EdgeToWorldX(baseX), grid.EdgeToWorldY(baseY));
-            Vector2 target = new Vector2(grid.EdgeToWorldX((bounds.minX + bounds.maxX) * 0.5f), grid.EdgeToWorldY((bounds.minY + bounds.maxY) * 0.5f));
-
-            // 격자가 처음보다 커졌으면 커진 만큼 물러난다.
-            float growX = Mathf.Max(0f, -bounds.minX, bounds.maxX - start.maxX);
-            float growY = Mathf.Max(0f, -bounds.minY, bounds.maxY - start.maxY);
-            Vector2 ringRadius = new Vector2(settings.angleRadius + growX, settings.angleRadius + growY) * cell;
-
-            AngleRay(ringCenter, ringRadius, target, data.angle, data.tilt, out origin, out direction);
+            // 격자를 둘러싼 원 위의 각도에서 격자 가운데를 쏜다.
+            AngleShot(context, data, settings.angleRadius, out origin, out direction, out Rect gridRect);
             beamLength = Vector2.Distance(origin, OutsideView(context.view, origin, direction, beamThickness));
 
             // 경고 길이는 격자에 들어가는 곳부터 잰다. (막대는 발사기에서 시작하지만 격자 밖은 잘려서 안 보인다)
-            Rect gridRect = Rect.MinMaxRect(grid.EdgeToWorldX(bounds.minX), grid.EdgeToWorldY(bounds.minY), grid.EdgeToWorldX(bounds.maxX), grid.EdgeToWorldY(bounds.maxY));
             warnLength = warnLimit > 0f ? Mathf.Min(beamLength, DistanceToRect(gridRect, origin, direction) + warnLimit) : beamLength;
             warnCenter = origin + direction * (warnLength * 0.5f);
             flickerSeed = data.angle * 0.17f;

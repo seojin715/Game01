@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "title": "새 레벨",
-  "audioFile": "",
+  "title": "^위에 꺼 고르셈^",
+  "audioFile": "Ghost Fight.mp3",
   "bpm": 120.0,
   "offset": 0.0,
   "obstacleColor": "#ffffff",

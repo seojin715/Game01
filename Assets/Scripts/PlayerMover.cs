@@ -87,6 +87,9 @@ public class PlayerMover : MonoBehaviour
     /// <summary>켜면 키를 받지 않는다. 미끄러지던 움직임은 끝까지 이어진다.</summary>
     [System.NonSerialized] public bool InputLocked;
 
+    /// <summary>키로 칸을 옮긴 횟수 (텔레포트 포함, 밀려난 것은 빼고). 플레이 기록에만 쓴다.</summary>
+    public int MoveCount { get; private set; }
+
     /// <summary>WASD와 방향키를 읽어 목표 칸을 한 칸 옮긴다.</summary>
     void ReadInput()
     {
@@ -115,11 +118,16 @@ public class PlayerMover : MonoBehaviour
         if (grid.CanEnter(next))
         {
             Cell = next;
+            MoveCount++;
             return;
         }
 
         // 텔레포트가 켜져 있고 끝 칸이면 반대편 끝 칸으로 넘어간다.
-        if (grid.TryGetWrapTarget(Cell, dx, dy, out var target)) WrapTo(next, target);
+        if (grid.TryGetWrapTarget(Cell, dx, dy, out var target))
+        {
+            WrapTo(next, target);
+            MoveCount++;
+        }
         else Bumped?.Invoke(next);
     }
 

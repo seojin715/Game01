@@ -28,6 +28,9 @@ public class CannonSettings
     [Tooltip("격자 가장자리에서 발사기 중심까지 거리 (칸 대비)")]
     [Min(0f)] public float launcherDistance = 0.55f;
 
+    [Tooltip("각도 포탄(side: angle)의 발사기가 서는 원의 반지름 (칸). 원의 가운데는 처음 격자의 가운데다. 5x5 격자 모서리(약 3.5칸)보다 커야 격자 밖에 선다.")]
+    [Min(0f)] public float angleRadius = 4f;
+
     [Header("발사기 타이밍 (노래 시간, 초)")]
     [Tooltip("발사 몇 초 전에 발사기가 화면 밖에서 들어오기 시작하는지")]
     [Min(0.05f)] public float leadTime = 1f;
@@ -79,6 +82,7 @@ public class CannonSettings
 /// 발사기(속 빈 원)가 화면 밖에서 와서 격자 가장자리의 지정한 줄 옆에 자리 잡고,
 /// 발사 직전 한 번 수축했다가 포탄(속이 찬 원)을 쏜다.
 /// 포탄은 격자 줄을 따라 직선으로만 날아가며, 레벨의 time에 정확히 격자 가장자리에 닿는다.
+/// 각도 포탄(side: angle)은 각도 레이저처럼 격자를 둘러싼 원 위의 각도에 발사기가 서서 격자 가운데로 비스듬히 쏜다.
 /// </summary>
 public class CannonObstacle : LevelObstacle
 {
@@ -104,26 +108,38 @@ public class CannonObstacle : LevelObstacle
     SpriteRenderer ball;
     bool hasHit;
 
-    public CannonObstacle(ObstacleData data, ObstacleContext context, CannonSettings settings, GridSide side)
+    /// <summary>side는 발사기가 있는 벽. 각도 포탄(side: angle)은 벽이 아니라 원 위에 있으므로 null이다.</summary>
+    public CannonObstacle(ObstacleData data, ObstacleContext context, CannonSettings settings, GridSide? side)
         : base(data, context)
     {
         this.settings = settings;
         float cell = context.CellSize;
 
-        direction = GridSideUtil.InwardDirection(side);
         launcherWorldSize = settings.launcherSize * cell;
         ballWorldSize = settings.ballSize * cell;
 
-        // 포탄이 들어오는 격자 가장자리 위의 점 (지정한 줄의 한가운데)
-        Vector2 edgePoint = EdgePoint(context.grid, side, data.line, data.time);
+        float distanceToGrid;   // 발사기(포탄 출발점)에서 포탄 중심이 격자 가장자리에 닿는 곳까지 거리
+        if (side is GridSide wall)
+        {
+            direction = GridSideUtil.InwardDirection(wall);
+            // 포탄이 들어오는 격자 가장자리 위의 점 (지정한 줄의 한가운데)
+            Vector2 edgePoint = EdgePoint(context.grid, wall, data.line, data.time);
+            restPosition = LauncherEdgePoint(context, wall, data) - direction * (settings.launcherDistance * cell);
+            distanceToGrid = Vector2.Distance(restPosition, edgePoint);
+        }
+        else
+        {
+            // 격자를 둘러싼 원 위의 각도에서 격자 가운데로 (비껴가면 가운데에 가장 가까워지는 곳이 기준)
+            LaserObstacle.AngleShot(context, data, settings.angleRadius, out restPosition, out direction, out Rect gridRect);
+            distanceToGrid = LaserObstacle.DistanceToRect(gridRect, restPosition, direction);
+        }
 
-        restPosition = LauncherEdgePoint(context, side, data) - direction * (settings.launcherDistance * cell);
         offscreenPosition = OutsideView(context.view, restPosition, EnterDirection(data, -direction), launcherWorldSize);
 
         // time에 포탄 중심이 격자 가장자리에 닿도록 쏘는 시간을 거꾸로 계산한다.
         float speedCells = data.speed > 0f ? data.speed : settings.speed;
         speedWorld = speedCells * cell;
-        fireTime = data.time - Vector2.Distance(restPosition, edgePoint) / speedWorld;
+        fireTime = data.time - distanceToGrid / speedWorld;
 
         // 발사기 등장은 발사보다 앞서 자동으로 시작한다. 들어오고 수축할 시간은 꼭 확보한다.
         enterTime = data.enterTime > 0f ? data.enterTime : settings.enterTime;
@@ -144,13 +160,13 @@ public class CannonObstacle : LevelObstacle
 
         AppearTime = enterStart;
         EndTime = Mathf.Max(exitStart + exitDuration, ballEndTime);
-        LauncherSide = side;
+        LauncherSide = side;   // 각도 포탄은 벽 쪽이 없다. (null)
         LauncherEndTime = exitStart + exitDuration;
     }
 
     protected override void OnSpawn()
     {
-        root = new GameObject($"Cannon {Data.side} {Data.line} @{Data.time:0.##}");
+        root = new GameObject(Data.IsAngledCannon ? $"Cannon {Data.angle:0.#}° @{Data.time:0.##}" : $"Cannon {Data.side} {Data.line} @{Data.time:0.##}");
         root.transform.SetParent(Context.container, false);
 
         launcher = ShapeSprites.CreateRenderer("Launcher", root.transform,

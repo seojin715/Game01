@@ -14,6 +14,8 @@ public class PlayRecord
     public float progress;      // 어디까지 갔는지 (0~1, 클리어면 1)
     public int hits;            // 맞은 횟수 (사용한 목숨 칸 수)
     public int maxLives;        // 그때의 최대 목숨
+    public int moves;           // 플레이어가 움직인 횟수 (키로 칸을 옮긴 횟수, 텔레포트 포함. 화면에는 보여 주지 않는다)
+    public int allHits;         // 장애물에 맞은 횟수 (무적 중에 닿은 것도 포함. 화면에는 보여 주지 않는다)
     public string date;         // 플레이한 때 (yyyy-MM-dd HH:mm:ss)
 }
 

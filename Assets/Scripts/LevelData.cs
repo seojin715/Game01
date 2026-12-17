@@ -93,6 +93,7 @@ public class LevelData
 ///
 /// 공통: type, time
 /// cannon (일반 포탄): side, line, speed
+///                     side가 angle이면 angle, tilt     (각도 레이저처럼 격자를 둘러싼 원 위에서 격자 가운데로 쏜다)
 /// laser  (레이저):    axis, line, warnTime, holdTime   (단계 5)
 ///                     axis가 angle이면 angle, tilt     (격자를 둘러싼 원 위에서 격자 가운데를 비스듬히 쏜다)
 /// floor  (바닥 포탄): cell, warnTime, blockTime        (단계 6)
@@ -136,10 +137,10 @@ public class ObstacleData
     [Tooltip("레이저 방향: row(가로줄), col(세로줄), angle(격자를 둘러싼 원 위에서 격자 가운데로 비스듬히)")]
     public string axis;
 
-    [Tooltip("axis가 angle일 때 발사기 자리 (도). 시계처럼 0이 위, 90이 오른쪽, 180이 아래, 270이 왼쪽")]
+    [Tooltip("각도 레이저(axis: angle)와 각도 포탄(cannon, side: angle)의 발사기 자리 (도). 시계처럼 0이 위, 90이 오른쪽, 180이 아래, 270이 왼쪽")]
     public float angle;
 
-    [Tooltip("axis가 angle일 때 격자 가운데에서 쏘는 방향을 튼 정도 (도). +면 시계 방향, -면 반시계 방향. 0이면 가운데를 지난다.")]
+    [Tooltip("각도 레이저·각도 포탄이 격자 가운데에서 쏘는 방향을 튼 정도 (도). +면 시계 방향, -면 반시계 방향. 0이면 가운데를 지난다.")]
     public float tilt;
 
     [Tooltip("발동 전 반투명 경고가 보이는 시간 (초)")]
@@ -245,6 +246,16 @@ public class ObstacleData
     public bool IsAngledLaser => type != null && type.Trim().ToLowerInvariant() == "laser"
         && axis != null && axis.Trim().ToLowerInvariant() == "angle";
 
+    /// <summary>일반 포탄의 side에 이 값을 적으면 벽 줄 대신 원 위의 각도(angle)에서 쏜다.</summary>
+    public const string AngleSide = "angle";
+
+    /// <summary>각도로 쏘는 일반 포탄인지 (side: angle)</summary>
+    public bool IsAngledCannon => type != null && type.Trim().ToLowerInvariant() == "cannon"
+        && side != null && side.Trim().ToLowerInvariant() == AngleSide;
+
+    /// <summary>줄 대신 각도로 자리를 정하는 장애물인지 (각도 레이저, 각도 포탄)</summary>
+    public bool IsAngled => IsAngledLaser || IsAngledCannon;
+
     /// <summary>벽 이벤트의 side에 이 값을 적으면 벽 여러 개를 한 번에 움직인다.</summary>
     public const string MultiWallSide = "multi";
 
@@ -273,6 +284,7 @@ public class ObstacleData
     {
         switch (type)
         {
+            case "cannon" when IsAngledCannon: return $"cannon time={time:0.###} angle={angle:0.#} tilt={tilt:0.#}";
             case "laser" when IsAngledLaser: return $"laser time={time:0.###} angle={angle:0.#} tilt={tilt:0.#}";
             case "laser": return $"laser time={time:0.###} axis={axis} line={line}";
             case "floor": return $"floor time={time:0.###} cell=[{(cell != null ? string.Join(", ", cell) : "")}]";

@@ -12,7 +12,7 @@ using UnityEngine.InputSystem;
 public class PlayerHealth : MonoBehaviour
 {
     [Header("체력")]
-    [Min(1)] public int maxLives = 3;
+    [Min(1)] public int maxLives = 15;
 
     [Header("피격 뒤 무적")]
     [Tooltip("피격 뒤 추가 피격을 받지 않는 시간 (초). 슬로우가 걸리면 그만큼 천천히 흐른다.")]
@@ -70,6 +70,24 @@ public class PlayerHealth : MonoBehaviour
 
     /// <summary>무적 중인지</summary>
     public bool IsInvincible => invincibleLeft > 0f;
+
+    /// <summary>장애물에 맞은 횟수 (무적 중에 닿은 것도 포함). 플레이 기록에만 쓴다.</summary>
+    public int ContactCount { get; private set; }
+
+    // 장애물마다 마지막으로 닿았다고 알린 프레임. 레이저처럼 닿아 있는 동안 매 프레임 알리는 것도 한 번으로 센다.
+    readonly System.Collections.Generic.Dictionary<object, int> lastContactFrame = new System.Collections.Generic.Dictionary<object, int>();
+
+    /// <summary>
+    /// 장애물 source가 하트에 닿았음을 센다. 바로 앞 프레임에도 닿아 있었으면 같은 닿음으로 보고 세지 않는다.
+    /// (떨어졌다가 다시 닿으면, 예를 들어 부메랑이 돌아오며 또 맞히면 한 번 더 센다)
+    /// </summary>
+    public void CountContact(object source)
+    {
+        if (IsDead || source == null) return;
+        int frame = Time.frameCount;
+        if (!lastContactFrame.TryGetValue(source, out int last) || last < frame - 1) ContactCount++;
+        lastContactFrame[source] = frame;
+    }
 
     /// <summary>목숨이 모두 없어졌는지</summary>
     public bool IsDead => Lives <= 0;

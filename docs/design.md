@@ -126,6 +126,7 @@
 • side: 발사기가 자리 잡는 쪽(left, right, top, bottom). 발사체는 그 반대쪽으로 날아감
 • line: side가 left/right면 가로줄 번호(0이 아래), top/bottom이면 세로줄 번호(0이 왼쪽). 레이저는 axis가 row면 가로줄, col이면 세로줄이고, side(선택)는 발사기 쪽(row면 left/right, col이면 top/bottom, 적지 않으면 left/bottom)
 • 각도 레이저 (추가): { "type": "laser", "time": 14.0, "axis": "angle", "angle": 30.0, "tilt": 10.0 } 처럼 적으면 줄 대신 격자를 둘러싼 원 위에 발사기가 서서 그 시간의 격자 가운데를 쏨. angle은 시계처럼 0이 위, 90이 오른쪽. tilt(선택)는 가운데를 향한 방향에서 더 튼 각도로 +가 시계 방향. 원의 반지름은 인스펙터 설정값(기본 4칸)이고 격자가 커지면 커진 만큼 멀어짐. 경고는 격자 안에만 보이고 레이저는 화면 밖까지 나감. 에디터의 반복 배치에서 각도를 조금씩 옮기며 시계 방향으로 놓을 수 있음
+• 각도 포탄 (추가): { "type": "cannon", "time": 14.0, "side": "angle", "angle": 30.0, "tilt": 10.0 } 처럼 적으면 일반 포탄도 각도 레이저처럼 원 위에서 그 시간의 격자 가운데로 쏨. time은 포탄이 격자에 닿는 순간 그대로(비껴가면 격자 가운데에 가장 가까워지는 순간). 원의 반지름은 Level Player의 Cannon 설정 Angle Radius(기본 4칸)
 • cannon의 time: 포탄의 중심이 격자 바깥 선에 닿는 순간
 • speed (cannon, homing, 선택): 발사체 속도(칸/초). 적지 않으면 인스펙터의 기본값(일반 포탄 8칸/초). 유도탄은 발사 순간의 속도이고 그 뒤로 점점 빨라짐
 • spike의 time: 가시가 다 나온 순간. warnTime 동안 조금씩 삐져나오다가(판정 없음) 직전 popTime 동안 확 튀어나옴. side·line·warnTime·holdTime을 씀 (새 필드 없음)

@@ -798,9 +798,14 @@ MonoBehaviour:
   height: 0.2
   topMargin: 0.18
   sideMargin: 5
-  color: {r: 1, g: 0, b: 0, a: 1}
+  color: {r: 1, g: 1, b: 1, a: 1}
   trackAlpha: 0.2
   glowIntensity: 1.5
+  showPercent: 1
+  percentSize: 22
+  percentColor: {r: 1, g: 1, b: 1, a: 1}
+  percentAlpha: 0.8
+  percentFont: {fileID: 12800000, guid: 75c2da4dd1ca6234c9136c6b0546ce22, type: 3}
   fadeInTime: 0.3
   sortingOrder: 50
   clock: {fileID: 0}
@@ -1027,12 +1032,20 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HealthDisplay
   sprite: {fileID: 21300000, guid: 310de81df4f3ce041bfb29cfa4e39abe, type: 3}
-  iconCount: 20
+  iconCount: 15
   iconSize: 0.25
   spacing: 0.4
+  compactAbove: 8
+  countSize: 30
+  countGap: 0.4
+  countFont: {fileID: 12800000, guid: 75c2da4dd1ca6234c9136c6b0546ce22, type: 3}
+  anchor: 0
   margin: {x: 0.25, y: 0.25}
+  bottomMargin: 0.3
   tint: {r: 1, g: 1, b: 1, a: 1}
   glowIntensity: 1
+  lostAlpha: 0.2
+  lostFadeTime: 0.25
   sortingOrder: 50
   targetCamera: {fileID: 0}
 --- !u!114 &1003268483
@@ -1047,7 +1060,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 791f23a62f6505c4fbf06dc8ea0d209b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerHealth
-  maxLives: 20
+  maxLives: 15
   invincibleTime: 1.5
   invertScreenWhileInvincible: 1
   invertedWarningBoost: 2
@@ -1060,7 +1073,7 @@ MonoBehaviour:
   motionBlurFadeOut: 0.4
   display: {fileID: 0}
   slowMotion: {fileID: 0}
-  enableTestKey: 1
+  enableTestKey: 0
   testKey: 22
 --- !u!1 &1382237584
 GameObject:
@@ -1106,6 +1119,7 @@ MonoBehaviour:
     launcherSize: 0.6
     launcherThickness: 0.14
     launcherDistance: 0.55
+    angleRadius: 4
     leadTime: 0.6
     enterTime: 0.35
     enterCurve: 1.5
@@ -1173,7 +1187,7 @@ MonoBehaviour:
     blockSize: 0.8
     hitScale: 0.8
     warnAlpha: 0.3
-    warnEndSize: 0.2
+    warnEndSize: 0.6
     appearTime: 0.1
     riseTime: 0.12
     riseOvershoot: 0.1
@@ -1194,7 +1208,7 @@ MonoBehaviour:
     warningSortingOrder: -5
     blockSortingOrder: 7
   homing:
-    startSpeed: 3
+    startSpeed: 8
     acceleration: 6
     maxSpeed: 16
     startTurnRate: 360
@@ -1424,6 +1438,18 @@ MonoBehaviour:
   - {fileID: 4900000, guid: 98d0426a708a3e249bcd96c002cea71a, type: 3}
   font: {fileID: 12800000, guid: 3fbe3f6a4aeff86449595a3772dfa886, type: 3}
   gameTitle: GRID
+  gridLogo: 1
+  logoBesideVideo: 1
+  logoBesideCellSize: 48
+  logoVideoGap: 80
+  logoCellSize: 30
+  logoGlowAlpha: 0.05
+  logoGlowSpread: 0.6
+  logoBlockGap: 4
+  logoHoverRadius: 140
+  logoHoverMinScale: 0.55
+  logoHoverSpeed: 14
+  logoLetterGap: 1
   color: {r: 1, g: 1, b: 1, a: 1}
   titleSize: 160
   headingSize: 96
@@ -1433,6 +1459,14 @@ MonoBehaviour:
   countSize: 220
   itemWidth: 560
   itemSpacing: 1.9
+  frameThickness: 3
+  frameDrawTime: 0.3
+  frameLineShare: 0.6
+  frameGlowStrength: 0.15
+  frameGlowSize: 8
+  idleFrameAlpha: 0.15
+  selectedScale: 1.08
+  buttonSound: {fileID: 8300000, guid: 12c0c64c27df49b4c9980b9cb962e621, type: 3}
   hintAlpha: 0.5
   namePlaceholder: "\uD559\uBC88 \uC774\uB984"
   maxNameLength: 20
@@ -1440,16 +1474,26 @@ MonoBehaviour:
   recordRows: 10
   menuVideo: {fileID: 32900000, guid: e0023d72dc625644c84358bcce0ad51f, type: 3}
   videoHeight: 480
+  menuVideoY: 100
+  menuButtonsY: -290
   videoCropWidth: 0.73
   videoCropHeight: 0.87
   videoBorder: 2
+  videoBorderAlpha: 0.25
   videoLoopFade: 0
+  footerLeft: "SHIC \uCF54\uB529 \uB3D9\uC544\uB9AC"
+  footerRight: "By \uCD5C\uC11C\uC9C4, \uAE40\uB0A8\uC6B0, \uC774\uC900\uC131"
+  footerSize: 24
+  footerAlpha: 0.5
+  footerMargin: {x: 40, y: 30}
   tutorialLevel: {fileID: 4900000, guid: 9120e54ea7f4cc84d96f5766d707e1d3, type: 3}
   captionSize: 40
-  captionY: -455
+  captionY: -390
   captionTime: 3
   captionFade: 0.3
-  overlayAlpha: 0.75
+  overlayAlpha: 0.9
+  invertedOverlayAlpha: 0.97
+  overlayHintY: -420
   pauseKey: 60
   fadeTime: 0.25
   resumeCount: 3

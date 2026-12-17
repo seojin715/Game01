@@ -222,6 +222,7 @@ public partial class LevelEditorWindow
             GUI.Label(new Rect(x + 2f, ruler.y + 1f, 60f, ruler.height), t.ToString(step < 1f ? "0.##" : "0"), EditorStyles.miniLabel);
         }
 
+        DrawEndLine(ruler.x, ruler.y, ruler.height, ruler.xMax);
         DrawCursorLine(ruler.x, ruler.y, ruler.height);
     }
 
@@ -296,8 +297,21 @@ public partial class LevelEditorWindow
             }
         }
 
+        DrawEndLine(wave.x, wave.y, wave.height, wave.xMax);
         DrawCursorLine(wave.x, wave.y, wave.height);
     }
+
+    /// <summary>레벨이 끝나는 시간(endTime)에 빨간 선을 긋고, 그 뒤는 어둡게 덮는다. 끝나는 시간이 없으면 그리지 않는다.</summary>
+    void DrawEndLine(float left, float y, float height, float right)
+    {
+        if (level == null || level.endTime <= 0f) return;
+        float x = TimeToX(left, level.endTime);
+        float start = Mathf.Max(x, left + HeaderWidth);
+        if (start < right) EditorGUI.DrawRect(new Rect(start, y, right - start, height), new Color(0f, 0f, 0f, 0.35f));
+        if (x >= left + HeaderWidth) EditorGUI.DrawRect(new Rect(x - 1f, y, 3f, height), EndLineColor);
+    }
+
+    static readonly Color EndLineColor = new Color(1f, 0.25f, 0.3f, 0.95f);
 
     void DrawCursorLine(float left, float y, float height)
     {
@@ -551,6 +565,7 @@ public partial class LevelEditorWindow
         switch (o.type)
         {
             case "laser" when o.IsAngledLaser:
+            case "cannon" when o.IsAngledCannon:
                 return $"{o.angle:0.#}°";
             case "laser":
                 string laserSide = string.IsNullOrEmpty(o.side) ? "" : SideLetter(o.side);
@@ -620,6 +635,7 @@ public partial class LevelEditorWindow
             DrawBeatLines(0f, HeaderWidth, width, 0f, contentHeight);
             DrawDurations();
             DrawMarkers();
+            DrawEndLine(0f, 0f, contentHeight, width);
             DrawCursorLine(0f, 0f, contentHeight);
             DrawSelectionBox();
         }

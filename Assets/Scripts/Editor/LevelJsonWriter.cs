@@ -44,6 +44,12 @@ public static class LevelJsonWriter
 
         switch (o.type)
         {
+            case "cannon" when o.IsAngledCannon:
+                sb.Append(", \"side\": \"angle\", \"angle\": ").Append(Number(o.angle));
+                if (o.tilt != 0f) sb.Append(", \"tilt\": ").Append(Number(o.tilt));   // 음수도 쓰인다.
+                Optional(sb, "speed", o.speed);
+                break;
+
             case "cannon":
             case "homing":
                 SideLine(sb, o);
