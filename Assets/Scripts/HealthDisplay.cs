@@ -36,6 +36,9 @@ public class HealthDisplay : MonoBehaviour
     [Tooltip("하트와 남은 수 사이 거리 (아이콘 크기 대비)")]
     [Min(0f)] public float countGap = 0.4f;
 
+    [Tooltip("× 와 숫자 사이 거리 (아이콘 크기 대비). 스페이스 한 칸보다 좁게 맞출 수 있다. 하트와 × 사이(Count Gap)와 같게 두면 간격이 고르다.")]
+    [Min(0f)] public float numberGap = 0.4f;
+
     [Tooltip("남은 수 글자(× 15) 폰트. 비워 두면 GameScreens의 폰트를 쓰고, 그것도 없으면 유니티 기본 폰트를 쓴다. 플레이 중에 바꿔도 바로 반영된다.")]
     public Font countFont;
 
@@ -72,7 +75,8 @@ public class HealthDisplay : MonoBehaviour
 
     SpriteRenderer[] icons;
     float[] iconAlpha;   // 아이콘마다 지금 불투명도 (연해지는 중간값)
-    Text countText;      // 목숨이 많을 때 하트 옆에 보이는 남은 수
+    Text countText;      // 목숨이 많을 때 하트 옆에 보이는 × 
+    Text numberText;     // × 오른쪽의 남은 수 (× 와 따로 두어 사이 간격을 Number Gap으로 정한다)
     int shownCount = -1; // 지금 글자에 적힌 수 (바뀔 때만 글자를 새로 만든다)
     Transform iconRoot;
     Material iconMaterial;
@@ -132,19 +136,27 @@ public class HealthDisplay : MonoBehaviour
         }
         if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
-        countText = new GameObject("Count", typeof(RectTransform)).AddComponent<Text>();
-        countText.transform.SetParent(canvasObject.transform, false);
-        countText.font = font;
-        countText.alignment = TextAnchor.MiddleLeft;
-        countText.horizontalOverflow = HorizontalWrapMode.Overflow;
-        countText.verticalOverflow = VerticalWrapMode.Overflow;
-        countText.raycastTarget = false;
-        var rect = countText.rectTransform;
+        countText = CreateCountLabel("Count", canvasObject.transform, font);
+        countText.text = "×";
+        numberText = CreateCountLabel("Number", canvasObject.transform, font);
+    }
+
+    static Text CreateCountLabel(string name, Transform parent, Font font)
+    {
+        var text = new GameObject(name, typeof(RectTransform)).AddComponent<Text>();
+        text.transform.SetParent(parent, false);
+        text.font = font;
+        text.alignment = TextAnchor.MiddleLeft;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        text.verticalOverflow = VerticalWrapMode.Overflow;
+        text.raycastTarget = false;
+        var rect = text.rectTransform;
         rect.anchorMin = Vector2.zero;   // 화면 왼쪽 아래 기준 픽셀 좌표로 놓는다.
         rect.anchorMax = Vector2.zero;
         rect.pivot = new Vector2(0f, 0.5f);
         rect.sizeDelta = new Vector2(300f, 80f);
-        countText.enabled = false;
+        text.enabled = false;
+        return text;
     }
 
     /// <summary>아이콘 불투명도를 남은 목숨에 맞춰 옮긴다. instant면 바로 맞춘다.</summary>
@@ -235,17 +247,23 @@ public class HealthDisplay : MonoBehaviour
         float gapWorld = iconSize * countGap;
         if (countText == null) BuildCountText();
         countText.enabled = compact;
+        numberText.enabled = compact;
+        float numberGapWorld = iconSize * numberGap;
         if (compact)
         {
             int remaining = Mathf.Clamp(lives, 0, icons.Length);
             if (remaining != shownCount)
             {
                 shownCount = remaining;
-                countText.text = "× " + remaining;
+                numberText.text = remaining.ToString();
             }
-            if (countFont != null && countText.font != countFont) countText.font = countFont;   // 플레이 중에 폰트를 바꿔도 반영한다.
-            countText.fontSize = Mathf.Max(1, Mathf.RoundToInt(countSize * Screen.height / 1080f));   // 화면 높이에 맞춘다.
-            rowWidth = iconSize + gapWorld + countText.preferredWidth * worldPerPixel;
+            int size = Mathf.Max(1, Mathf.RoundToInt(countSize * Screen.height / 1080f));   // 화면 높이에 맞춘다.
+            foreach (var text in new[] { countText, numberText })
+            {
+                if (countFont != null && text.font != countFont) text.font = countFont;   // 플레이 중에 폰트를 바꿔도 반영한다.
+                text.fontSize = size;
+            }
+            rowWidth = iconSize + gapWorld + countText.preferredWidth * worldPerPixel + numberGapWorld + numberText.preferredWidth * worldPerPixel;
         }
 
         // 첫 아이콘의 왼쪽 끝(left)과 줄의 위쪽 끝(top)
@@ -268,9 +286,15 @@ public class HealthDisplay : MonoBehaviour
         // 남은 수 글자는 첫 하트 오른쪽에 하트 가운데 높이로 붙인다. 반전 중에는 다른 흰 요소처럼 뒤집는다.
         if (compact)
         {
-            Vector3 point = cam.WorldToScreenPoint(new Vector3(left + iconSize + gapWorld, top - iconSize * 0.5f, 0f));
-            countText.rectTransform.anchoredPosition = new Vector2(Mathf.Round(point.x), Mathf.Round(point.y));
+            float crossLeft = left + iconSize + gapWorld;
+            float numberLeft = crossLeft + countText.preferredWidth * worldPerPixel + numberGapWorld;
+            float y = top - iconSize * 0.5f;
+            Vector3 crossPoint = cam.WorldToScreenPoint(new Vector3(crossLeft, y, 0f));
+            Vector3 numberPoint = cam.WorldToScreenPoint(new Vector3(numberLeft, y, 0f));
+            countText.rectTransform.anchoredPosition = new Vector2(Mathf.Round(crossPoint.x), Mathf.Round(crossPoint.y));
+            numberText.rectTransform.anchoredPosition = new Vector2(Mathf.Round(numberPoint.x), Mathf.Round(numberPoint.y));
             countText.color = ScreenInvert.Apply(Color.white);
+            numberText.color = countText.color;
         }
 
         for (int i = 0; i < icons.Length; i++)
