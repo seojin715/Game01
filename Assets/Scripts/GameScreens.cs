@@ -149,8 +149,14 @@ public class GameScreens : MonoBehaviour
     [Min(100f)] public float nameBoxWidth = 760f;
 
     [Header("랭킹")]
-    [Tooltip("순위표에 보여 줄 줄 수")]
+    [Tooltip("순위표에 한 번에 보여 줄 줄 수. 기록이 더 많으면 ↑ ↓로 끝 줄을 넘어가거나 마우스 휠로 넘겨서 아래 순위를 본다.")]
     [Range(1, 15)] public int recordRows = 10;
+
+    [Tooltip("마우스 휠 한 칸에 넘어가는 순위표 줄 수")]
+    [Min(1)] public int recordScrollRows = 3;
+
+    [Tooltip("순위표 오른쪽 스크롤 막대의 두께 (기록이 한 화면보다 많을 때만 보인다)")]
+    [Min(1f)] public float recordScrollBarWidth = 4f;
 
     [Tooltip("줄 오른쪽 화살표를 눌러 자세히 보기(이동 횟수, 무적 포함 맞은 횟수)가 펼쳐지거나 접히는 시간 (초)")]
     [Min(0.01f)] public float recordExpandTime = 0.18f;
@@ -324,8 +330,11 @@ public class GameScreens : MonoBehaviour
     readonly List<Text[]> recordCells = new List<Text[]>();   // 순위표 줄마다 [순위, 이름, 결과, 사용한 목숨]
     readonly List<RecordRowView> recordRowViews = new List<RecordRowView>();   // 순위표 줄마다 띠, 화살표, 자세히 보기
     List<PlayRecord> recordRanking = new List<PlayRecord>();   // 지금 보이는 순위표
-    int recordCursor = -1;       // 키보드·마우스로 고른 줄 (-1이면 아래 "뒤로" 칸)
-    int recordOpen = -1;         // 자세히 보기가 펼쳐진 줄 (-1이면 없음, 한 번에 한 줄만)
+    int recordCursor = -1;       // 키보드·마우스로 고른 순위 (0이 1등, -1이면 아래 "뒤로" 칸)
+    int recordOpen = -1;         // 자세히 보기가 펼쳐진 순위 (-1이면 없음, 한 번에 한 줄만)
+    int recordTop;               // 순위표 맨 위 줄에 보이는 순위 (0이면 1등부터). 넘기면 커진다.
+    Image recordScrollTrack;     // 순위표 오른쪽 스크롤 막대 바탕
+    Image recordScrollThumb;     // 지금 보이는 구간을 나타내는 막대
     float recordHeaderY;         // 순위표 머리글 높이
     float recordRowGap;          // 순위표 줄 간격
     int recordsEnteredFrame;     // 랭킹 화면에 들어온 프레임 (메뉴에서 누른 Enter가 넘어와 줄이 펼쳐지지 않게)
@@ -645,12 +654,28 @@ public class GameScreens : MonoBehaviour
         var ranking = level != null ? PlayRecords.Ranking(level.name) : new List<PlayRecord>();
         recordRanking = ranking;
         recordOpen = -1;     // 곡을 바꾸면 펼친 줄은 접는다.
-        recordCursor = Mathf.Min(recordCursor, Mathf.Min(ranking.Count, recordRowViews.Count) - 1);
+        recordTop = 0;       // 곡을 바꾸면 1등부터 보인다.
+        recordCursor = Mathf.Min(recordCursor, ranking.Count - 1);
+        ShowRecordCursor();
+        FillRecordRows();
+        recordsEmpty.enabled = ranking.Count == 0;
+    }
+
+    /// <summary>
+    /// 순위표 줄 자리(recordRows개)에 recordTop번째 순위부터 차례로 채운다. 넘길 때마다 다시 부른다.
+    /// 펼친 정도는 그 자리에 오는 순위에 맞춰 바로 정한다. (넘길 때 줄이 펼쳐졌다 접히는 움직임이 보이지 않게)
+    /// </summary>
+    void FillRecordRows()
+    {
+        var ranking = recordRanking;
         for (int i = 0; i < recordRowViews.Count; i++)
         {
-            recordRowViews[i].open = 0f;
-            if (i >= ranking.Count) continue;
-            var r = ranking[i];
+            int rank = recordTop + i;
+            recordRowViews[i].open = rank == recordOpen ? 1f : 0f;
+            recordRowViews[i].frame.progress = rank == recordCursor ? 1f : 0f;   // 고른 줄 테두리는 넘겨도 그대로
+            recordRowViews[i].pressAnimTime = 99f;
+            if (rank >= ranking.Count) continue;
+            var r = ranking[rank];
             // 예전 기록에는 이동 횟수와 무적 포함 맞은 횟수가 없다. (둘 다 0)
             recordRowViews[i].detail.text = r.moves == 0 && r.allHits == 0
                 ? "이 판은 자세한 기록이 없습니다"
@@ -659,17 +684,56 @@ public class GameScreens : MonoBehaviour
         for (int i = 0; i < recordCells.Count; i++)
         {
             var cells = recordCells[i];
-            bool has = i < ranking.Count;
+            int rank = recordTop + i;
+            bool has = rank < ranking.Count;
             foreach (var cell in cells) cell.enabled = has;
             if (!has) continue;
 
-            var record = ranking[i];
-            cells[0].text = (i + 1).ToString();
+            var record = ranking[rank];
+            cells[0].text = (rank + 1).ToString();
             cells[1].text = record.name;
             cells[2].text = record.cleared ? "클리어" : $"{Mathf.FloorToInt(record.progress * 100f)}%";
             cells[3].text = record.cleared ? record.hits.ToString() : "-";
         }
-        recordsEmpty.enabled = ranking.Count == 0;
+        UpdateRecordScrollBar();
+    }
+
+    /// <summary>맨 위에 보일 순위를 정한다. 넘칠 만큼 넘기지 않게 막고, 바뀌었으면 줄을 다시 채운다.</summary>
+    void ScrollRecordsTo(int top)
+    {
+        int maxTop = Mathf.Max(0, recordRanking.Count - recordRowViews.Count);
+        top = Mathf.Clamp(top, 0, maxTop);
+        if (top == recordTop) return;
+        recordTop = top;
+        FillRecordRows();
+    }
+
+    /// <summary>고른 순위가 화면 밖이면 보이는 곳까지 넘긴다.</summary>
+    void ShowRecordCursor()
+    {
+        if (recordCursor < 0) return;
+        if (recordCursor < recordTop) ScrollRecordsTo(recordCursor);
+        else if (recordCursor >= recordTop + recordRowViews.Count) ScrollRecordsTo(recordCursor - recordRowViews.Count + 1);
+    }
+
+    /// <summary>순위표 오른쪽 스크롤 막대: 전체 기록 중 지금 보이는 구간. 한 화면에 다 보이면 숨긴다.</summary>
+    void UpdateRecordScrollBar()
+    {
+        if (recordScrollTrack == null) return;
+        int slots = recordRowViews.Count;
+        int count = recordRanking.Count;
+        bool show = count > slots;
+        recordScrollTrack.enabled = show;
+        recordScrollThumb.enabled = show;
+        if (!show) return;
+
+        float trackHeight = recordScrollTrack.rectTransform.sizeDelta.y;
+        float thumbHeight = Mathf.Max(trackHeight * slots / count, recordScrollBarWidth * 3f);
+        float t = (float)recordTop / (count - slots);   // 0이면 맨 위, 1이면 맨 아래
+        var trackPosition = recordScrollTrack.rectTransform.anchoredPosition;
+        recordScrollThumb.rectTransform.sizeDelta = new Vector2(recordScrollBarWidth, thumbHeight);
+        recordScrollThumb.rectTransform.anchoredPosition = new Vector2(trackPosition.x,
+            trackPosition.y + (trackHeight - thumbHeight) * (0.5f - t));
     }
 
     /// <summary>
@@ -679,7 +743,7 @@ public class GameScreens : MonoBehaviour
     bool NavigateRecords()
     {
         if (WaitPress(recordsPanel, out int pressedItem)) return pressedItem >= 0;
-        int rows = Mathf.Min(recordRanking.Count, recordRowViews.Count);
+        int rows = recordRanking.Count;   // 화면에 보이지 않는 순위까지 모두
         var keyboard = Keyboard.current;
         if (keyboard != null)
         {
@@ -688,6 +752,7 @@ public class GameScreens : MonoBehaviour
             // 줄 0..rows-1 다음이 "뒤로"(-1)이고, 끝에서 처음으로 돌아간다.
             if (up) recordCursor = recordCursor < 0 ? rows - 1 : recordCursor - 1;
             if (down) recordCursor = recordCursor < 0 ? (rows > 0 ? 0 : -1) : (recordCursor + 1 >= rows ? -1 : recordCursor + 1);
+            if (up || down) ShowRecordCursor();   // 화면 밖 순위로 가면 그만큼 넘긴다.
         }
 
         // 마우스: 가리킨 줄이나 "뒤로" 칸을 고르고, 누르면 정한다.
@@ -695,11 +760,15 @@ public class GameScreens : MonoBehaviour
         int hovered = -2;   // -2: 아무것도 안 가리킴, -1: 뒤로, 0~: 줄
         if (mouse != null)
         {
+            // 휠로 순위표를 넘긴다. (위로 굴리면 위 순위)
+            float wheel = mouse.scroll.ReadValue().y;
+            if (wheel != 0f) ScrollRecordsTo(recordTop - (int)Mathf.Sign(wheel) * recordScrollRows);
+
             Vector2 position = mouse.position.ReadValue();
             if (RectTransformUtility.RectangleContainsScreenPoint(recordsPanel.boxes[0].rectTransform, position, null)) hovered = -1;
-            for (int i = 0; i < rows; i++)
+            for (int i = 0; i < recordRowViews.Count && recordTop + i < rows; i++)
             {
-                if (RectTransformUtility.RectangleContainsScreenPoint(recordRowViews[i].band.rectTransform, position, null)) hovered = i;
+                if (RectTransformUtility.RectangleContainsScreenPoint(recordRowViews[i].band.rectTransform, position, null)) hovered = recordTop + i;
             }
             if (hovered > -2 && (position - lastMouse).sqrMagnitude > 0.01f) recordCursor = hovered;
             lastMouse = position;
@@ -723,7 +792,9 @@ public class GameScreens : MonoBehaviour
         }
 
         recordOpen = recordOpen == recordCursor ? -1 : recordCursor;   // 한 번에 한 줄만 펼친다.
-        recordRowViews[recordCursor].pressAnimTime = 0f;
+        ShowRecordCursor();
+        int slot = recordCursor - recordTop;
+        if (slot >= 0 && slot < recordRowViews.Count) recordRowViews[slot].pressAnimTime = 0f;
         PlayButtonSound();
         return false;
     }
@@ -740,8 +811,9 @@ public class GameScreens : MonoBehaviour
         for (int i = 0; i < recordRowViews.Count; i++)
         {
             var view = recordRowViews[i];
-            bool has = i < recordRanking.Count;
-            view.open = Mathf.MoveTowards(view.open, has && recordOpen == i ? 1f : 0f, step);
+            int rank = recordTop + i;   // 이 자리에 보이는 순위
+            bool has = rank < recordRanking.Count;
+            view.open = Mathf.MoveTowards(view.open, has && recordOpen == rank ? 1f : 0f, step);
             float open = Mathf.SmoothStep(0f, 1f, view.open);
 
             // 줄 글자와 띠, 화살표
@@ -753,12 +825,12 @@ public class GameScreens : MonoBehaviour
             view.arrow.rectTransform.anchoredPosition = new Vector2(view.arrow.rectTransform.anchoredPosition.x, y);
             view.arrow.rectTransform.localEulerAngles = new Vector3(0f, 0f, Mathf.Lerp(-90f, 90f, open));   // 아래 → 위
 
-            bool selected = has && recordCursor == i;
+            bool selected = has && recordCursor == rank;
             var bandColor = color;
             bandColor.a = selected || open > 0f ? recordBandAlpha : 0f;
             view.band.color = has ? bandColor : Color.clear;
             var arrowColor = color;
-            arrowColor.a = selected || recordOpen == i ? 1f : hintAlpha;
+            arrowColor.a = selected || recordOpen == rank ? 1f : hintAlpha;
             view.arrow.color = arrowColor;
             view.arrow.enabled = has;
 
@@ -1684,7 +1756,7 @@ public class GameScreens : MonoBehaviour
     void BuildRecordsPanel(Transform root)
     {
         recordsPanel = CreatePanel(root, "Records", 1f, "랭킹", headingSize, 400f,
-            new List<string> { "뒤로" }, -380f, levels.Count > 1 ? "↑ ↓  고르기     Enter  자세히 보기     ← →  곡 바꾸기     Esc  뒤로" : "↑ ↓  고르기     Enter  자세히 보기     Esc  뒤로");
+            new List<string> { "뒤로" }, -380f, levels.Count > 1 ? "↑ ↓  고르기     휠  넘기기     Enter  자세히 보기     ← →  곡 바꾸기     Esc  뒤로" : "↑ ↓  고르기     휠  넘기기     Enter  자세히 보기     Esc  뒤로");
         var parent = recordsPanel.group.transform;
         recordsPanel.detail = CreateText(parent, "Song", "", detailSize, new Vector2(0f, 310f), 1600f);
 
@@ -1746,6 +1818,26 @@ public class GameScreens : MonoBehaviour
         }
 
         recordsEmpty = CreateText(parent, "Empty", "아직 기록이 없습니다", detailSize, new Vector2(0f, 60f), 1600f);
+
+        // 오른쪽 스크롤 막대: 줄 자리 전체 높이의 옅은 바탕 위에, 지금 보이는 구간만큼 진한 막대 (화살표 오른쪽)
+        float trackTop = headerY - rowGap * 0.5f;
+        float trackBottom = headerY - rowGap * (recordRows + 0.5f);
+        recordScrollTrack = new GameObject("ScrollTrack", typeof(RectTransform)).AddComponent<Image>();
+        recordScrollTrack.transform.SetParent(parent, false);
+        recordScrollTrack.raycastTarget = false;
+        recordScrollTrack.rectTransform.sizeDelta = new Vector2(recordScrollBarWidth, trackTop - trackBottom);
+        recordScrollTrack.rectTransform.anchoredPosition = new Vector2(880f, (trackTop + trackBottom) * 0.5f);
+        var trackColor = color;
+        trackColor.a = hintAlpha * 0.3f;
+        recordScrollTrack.color = trackColor;
+        recordScrollThumb = new GameObject("ScrollThumb", typeof(RectTransform)).AddComponent<Image>();
+        recordScrollThumb.transform.SetParent(parent, false);
+        recordScrollThumb.raycastTarget = false;
+        var thumbColor = color;
+        thumbColor.a = hintAlpha;
+        recordScrollThumb.color = thumbColor;
+        recordScrollTrack.enabled = false;
+        recordScrollThumb.enabled = false;
     }
 
     Panel CreatePanel(Transform root, string name, float backgroundAlpha, string heading, int headingFontSize, float headingY,
